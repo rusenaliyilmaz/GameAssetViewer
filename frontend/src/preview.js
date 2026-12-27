@@ -161,7 +161,7 @@ export function previewHtml(asset, originalUrl, previewUrl) {
       `</figure>`
     );
   }
-  if (shouldUse3DViewer(asset, originalUrl)) {
+  if (originalUrl && shouldUse3DViewer(asset, originalUrl)) {
     // Real 3D preview (GLB/glTF/FBX/OBJ via Three.js). A positively
     // hinted rendered preview (video/image/audio) wins instead --
     // shouldUse3DViewer already excludes those.
@@ -204,6 +204,7 @@ export function cardHtml(asset, apiBase = '', options = {}) {
     `<button type="button" class="card-media" data-open-asset="${escapeHtml(asset.id)}" ` +
     `aria-label="Open details for ${escapeHtml(asset.name)}">` +
     `${thumbHtml(asset, apiBase, options)}` +
+    (asset.available === false ? '<span class="badge library-offline">Offline</span>' : '') +
     `<span class="badge badge-kind" data-kind="${kind}">${escapeHtml(typeLabel(asset.type))}</span>` +
     `</button>` +
     `<div class="card-body">` +

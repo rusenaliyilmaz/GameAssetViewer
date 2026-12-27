@@ -5,7 +5,7 @@
 //    (electron/static-server.js), never file://, so ES modules and
 //    the Three.js import map behave exactly as in a browser.
 //  * contextIsolation: true, nodeIntegration: false, sandbox: true,
-//    no preload script -- the renderer is plain web code with no
+//    narrow folder-picker preload in library mode -- the renderer is plain web code with no
 //    Node access. Configuration reaches it only via the existing
 //    ?api= / ?demo= URL parameters.
 //  * Navigation and new windows are restricted to the loopback
@@ -16,7 +16,9 @@
 //  * ASSETINDEXER_DEMO=1   -- offline demo catalogue (or --demo)
 //  * ASSETINDEXER_PORT     -- pin the loopback port (default: 8765; 0 = ephemeral)
 
-import { app, BrowserWindow, shell } from 'electron';
+import { app, BrowserWindow, shell, ipcMain, dialog } from 'electron';
+import { startCatalog } from './backend.js';
+import { installLibrary } from './library.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildRendererUrl, resolveElectronConfig } from './config.js';
@@ -26,6 +28,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const APP_ROOT = path.resolve(__dirname, '..');
 
 let mainWindow = null;
+let catalog = null;
 let staticServer = null;
 let staticServerPromise = null;
 
@@ -37,15 +40,32 @@ async function ensureStaticServer(config) {
         staticServer = server;
         return server;
       })
-      .finally(() => { staticServerPromise = null; });
+      .finally(() => {
+        staticServerPromise = null;
+      });
   }
   return staticServerPromise;
 }
 
 async function createWindow() {
   const config = resolveElectronConfig(process.env, process.argv.slice(2));
+  // Use a private origin in library mode. A fixed port is useful for the
+  // desktop thumbnail cache; only the trusted window receives API access.
   const server = await ensureStaticServer(config);
   if (mainWindow) return mainWindow;
+  if (process.argv.includes('--library') && !config.demo) {
+    catalog ??= await startCatalog({
+      root: path.resolve(APP_ROOT, '..'),
+      storage:
+        process.env.ASSETINDEXER_STORAGE_ROOT ||
+        path.join(
+          app.getPath('userData'),
+          'catalog-' + (process.env.ASSETINDEXER_EMBEDDING_BACKEND || 'hash'),
+        ),
+      origin: new URL(server.url).origin,
+    });
+    config.apiUrl = catalog.endpoint;
+  }
   const rendererUrl = buildRendererUrl(server.url, config);
   const loopbackOrigin = new URL(server.url).origin;
 
@@ -56,6 +76,7 @@ async function createWindow() {
     minHeight: 480,
     title: 'AssetIndexer',
     webPreferences: {
+      ...(catalog ? { preload: path.join(__dirname, 'preload.cjs') } : {}),
       contextIsolation: true,
       nodeIntegration: false,
       sandbox: true,
@@ -64,6 +85,9 @@ async function createWindow() {
     },
   });
 
+  if (catalog) {
+    installLibrary({ ipcMain, dialog, shell, window: mainWindow, origin: loopbackOrigin, ...catalog });
+  }
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//i.test(url)) shell.openExternal(url);
     return { action: 'deny' };
@@ -95,10 +119,15 @@ if (!hasSingleInstanceLock) {
     }
   });
 
-  app.whenReady().then(createWindow).catch((error) => {
-    console.error('Failed to start AssetIndexer:', error);
-    app.quit();
-  });
+  app
+    .whenReady()
+    .then(createWindow)
+    .catch((error) => {
+      if (process.argv.includes('--library'))
+        dialog.showErrorBox('Could not open the local catalog', error.message);
+      console.error('Failed to start AssetIndexer:', error);
+      app.quit();
+    });
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) {
@@ -109,6 +138,8 @@ if (!hasSingleInstanceLock) {
     if (process.platform !== 'darwin') app.quit();
   });
   app.on('before-quit', () => {
+    catalog?.close();
+    catalog = null;
     staticServer?.close?.();
     staticServer = null;
   });

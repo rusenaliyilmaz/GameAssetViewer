@@ -5,6 +5,28 @@ FastAPI + Postgres/pgvector is the production path; a stdlib-only SQLite
 fallback store is provided for local development and tests and is explicitly
 separated (see [Backends](#backends)).
 
+## Library folders on macOS
+
+From a source checkout with Python 3.11+ and Node installed, run these commands from the project root.
+
+```sh
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -e '.[api]'
+npm --prefix frontend ci
+npm --prefix frontend run library
+```
+
+Choose **Library folders → Add folder…** once for each source. Start with a small folder on each drive. This SQLite desktop mode reads the originals in place. It stores metadata, vectors and generated previews in the Electron user data directory under `catalog-hash`. Set `ASSETINDEXER_STORAGE_ROOT` to choose an explicit local catalog before the first launch. The existing CLI ingest command still copies originals.
+
+* Scans run in a single background queue when folders are added and when the app opens. **Rescan** checks changes on demand. The desktop checks for drive status changes and queues a rescan on return. Changes during a connected session appear after a rescan. The signature includes inode, size, modification and change times, plus sidecar information.
+* Search, tags and stored thumbnails remain available offline. Images receive 256-pixel thumbnails when supported, small WAVs receive waveforms, and supported models reuse rendered thumbnails after caching. Other formats, oversized files and models without a cached render may show a type placeholder. Playable originals and interactive 3D previews require a connected source.
+* **Show in Finder** uses a connected, matching location for that content ID. Copies on several drives share a catalog entry. Reconnect the drive at the same path or use **Reconnect…** to select a moved folder. Confirm the replacement carefully. After a successful scan the library drops references missing from the new folder. **Remove** unlinks the root and keeps its files intact.
+* The desktop uses a private, short-lived loopback server and a separate SQLite catalog. Default desktop search combines word matching with deterministic hash vectors for a fully offline pilot. For semantic embeddings, install `.[api,embeddings]` and set `ASSETINDEXER_EMBEDDING_BACKEND=gemma` before launch. That creates a separate default catalog and requires access to the configured model. Set `ASSETINDEXER_PYTHON` to an absolute interpreter path if the app cannot find your virtual environment.
+* This launcher uses Python from the checkout. Electron's ordinary demo and remote API modes still run via `npm --prefix frontend run dev`. The packaged installer does not bundle a Python runtime.
+
+Run the [100,000-file pilot](docs/library-pilot.md) against generated files using `python -m tools.benchmark_library`.
+
 ## Stack decision
 
 - **API layer:** FastAPI (production extras). Import-guarded so the core
@@ -56,7 +78,7 @@ For semantic search, install `.[api,postgres,embeddings]`, leave
 `ASSETINDEXER_EMBEDDING_BACKEND=gemma` (the default), and run
 `python3 -m app.cli reindex` after ingesting or changing models.
 
-Storage layout (never assumed by the API consumer): originals are copied into
+The CLI copy importer stores originals in
 `<storage_root>/blobs/<hash[:2]>/<hash><ext>` (content-addressed), previews
 into `<storage_root>/previews/...`, and the SQLite database is
 `<storage_root>/assets.db`.
@@ -240,9 +262,11 @@ tests (`tests/test_api.py`) auto-skip when fastapi/httpx are absent.
   (O(N·d) per query) — correct and index-free at MVP scale; phase 2 adds an
   ANN index (HNSW) with exact rerank to cut the scan cost at 100k+ while
   preserving exact top-k semantics.
-- SQLite fallback: development/tests only. The `q` path loads the filtered
-  candidates (text + embeddings) into Python for exact ranking — practical
-  to roughly 10–50k assets; it is not the production path for 100k+.
+- The local SQLite desktop can cache a single exact search snapshot with NumPy.
+  It holds at most 512 MiB of vector data alongside IDs and searchable text.
+  Larger matrices, filtered queries and environments without NumPy take the
+  streaming path. The [synthetic pilot](docs/library-pilot.md) measures the
+  unfiltered hash backend. Filtered or model-backed search can take longer.
 - Store connections are serialized (RLock) per store instance; a single
   process is assumed (multi-worker deployments should use one store per
   process behind Postgres).
