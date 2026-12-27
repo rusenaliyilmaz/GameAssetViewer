@@ -98,7 +98,7 @@ as the existing `?api=` parameter, and demo mode as `?demo=1`.
 ephemeral port). The stable default origin keeps IndexedDB thumbnail caches
 available across Electron restarts.
 Security: `contextIsolation: true`, `nodeIntegration: false`,
-`sandbox: true`, no preload script; navigation and new windows are
+`sandbox: true`, with a restricted preload only in local library mode; navigation and new windows are
 restricted to the loopback origin, with http(s) external links
 opened in the system browser. Packaging config lives in the
 `build` field of `package.json` (`appId: com.assetindexer.app`,
@@ -252,3 +252,9 @@ listens -- the handler is still exercised without a socket).
 - 3D previews require the `three` package and a WebGL-capable
   browser/Electron; large models load only on detail open (no
   thumbnail rendering, no caching layer yet).
+
+## Library folders
+
+Run `npm run library` from this directory with the repository’s API environment active. See [local setup](../README.md#library-folders-on-macos). Electron opens its own authenticated Python service and exposes list, add, reconnect, rescan, remove and Finder reveal through a sandboxed preload. Paths for new folders come from the native picker. The originals stay on the selected drive. Electron uses an in-memory session token and a fixed UI origin so IndexedDB thumbnails remain available after the app restarts.
+
+The optional desktop smoke check runs with `npm run test:library` from this folder. Close any other development instance first. It isolates Electron user data and starts the real backend, then renames a temporary folder to exercise offline browsing and reconnection. The native directory picker, confirmation prompt and Finder handoff are simulated.

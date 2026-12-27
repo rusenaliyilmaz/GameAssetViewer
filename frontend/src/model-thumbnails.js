@@ -163,6 +163,9 @@ export function requestModelThumbnail(asset, originalUrl, options = {}) {
   const key = modelThumbnailCacheKey(asset, originalUrl);
   if (!key) return Promise.resolve(null);
   const cache = options.cache || defaultCache();
+  if (asset?.linked && (asset.available === false || asset.size_bytes > 32 * 1024 ** 2)) {
+    return Promise.resolve().then(() => cache.get(key));
+  }
   const renderer = options.renderer || defaultRenderer();
   return Promise.resolve().then(() => cache.getOrCreate(key, () => renderer.render(asset, originalUrl)));
 }
@@ -212,7 +215,8 @@ export function mountModelThumbnails(root, assets, options = {}) {
         status.hidden = false;
       }
     };
-    const originalUrl = asset ? originalUrlFor(asset) : '';
+    // Offline content IDs can still hit the local thumbnail cache.
+    const originalUrl = asset?.linked ? modelOriginalUrl(asset, options.apiBase) : asset ? originalUrlFor(asset) : '';
     if (!originalUrl || !detectModelFormat(asset, originalUrl)) {
       showFallback();
       continue;

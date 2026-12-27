@@ -6,8 +6,10 @@
   "description": "Dependency-light AssetIndexer asset library frontend (API_CONTRACT.md) with Three.js 3D detail previews and an Electron shell.",
   "scripts": {
     "test": "node --test tests/",
-    "check": "for f in src/*.js electron/*.js; do node --check \"$f\" || exit 1; done && npm test",
+    "check": "for f in src/*.js electron/*.js electron/*.cjs; do node --check \"$f\" || exit 1; done && npm test",
     "dev": "electron .",
+    "library": "electron . --library",
+    "test:library": "electron tools/library-smoke.cjs",
     "start": "electron .",
     "pack": "electron-builder --dir",
     "dist": "electron-builder"

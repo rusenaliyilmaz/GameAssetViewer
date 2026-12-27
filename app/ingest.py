@@ -397,12 +397,15 @@ def ingest_file(store: Any, settings: Settings, path: Path, root: Path | None = 
     of 'ingested', 'updated', 'skipped'. Raises on hard errors."""
     root = Path(root) if root is not None else Path(path).resolve().parent
     record, hint, warnings = build_record(store, settings, Path(path), root)
-    if hint == "refresh":
+    if hint == "refresh" and store.get(record["id"]).blob_path:
         store.update_preview_content_type(record["id"], record["_refresh_preview_type"])
         warnings["preview_content_type"] = "refreshed stale preview content type"
         return "updated", warnings
     if hint == "skip":
-        return "skipped", warnings
+        # A later copy import must also work for a previously linked asset.
+        existing = store.get(record["id"])
+        if existing and existing.blob_path:
+            return "skipped", warnings
 
     storage_root = Path(settings.storage_root)
     storage_root.mkdir(parents=True, exist_ok=True)

@@ -1,0 +1,60 @@
+import { spawn } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { createInterface } from 'node:readline';
+import { setTimeout as delay } from 'node:timers/promises';
+
+// The server binds its own ephemeral port. No token in command lines or URLs.
+export async function startCatalog({ root, storage, origin }) {
+  const token = randomBytes(32).toString('hex');
+  const child = spawn(process.env.ASSETINDEXER_PYTHON || 'python3', ['-m', 'app.desktop'], {
+    cwd: root,
+    stdio: ['pipe', 'pipe', 'inherit'],
+    env: {
+      ...process.env,
+      ASSETINDEXER_LIBRARY_TOKEN: token,
+      ASSETINDEXER_STORAGE_ROOT: storage,
+      ASSETINDEXER_BACKEND: 'sqlite',
+      ASSETINDEXER_EMBEDDING_BACKEND: process.env.ASSETINDEXER_EMBEDDING_BACKEND || 'hash',
+      ASSETINDEXER_CORS_ORIGINS: origin,
+    },
+  });
+  const close = () => child.stdin.end();
+  child.stdin.on('error', () => {}); // Backend may have exited before Electron.
+  const lines = createInterface({ input: child.stdout });
+  try {
+    const port = await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Catalog startup timed out')), 30000);
+      timer.unref();
+      child.once('error', reject);
+      child.once('exit', () =>
+        reject(new Error('Catalog exited during startup. Install the Python API extras.')),
+      );
+      lines.on('line', (line) => {
+        const match = /^LIBRARY_PORT=(\d+)$/.exec(line);
+        if (match) {
+          clearTimeout(timer);
+          resolve(Number(match[1]));
+        }
+      });
+    });
+    const endpoint = 'http://127.0.0.1:' + port;
+    for (let i = 0; i < 120; i++) {
+      if (child.exitCode !== null) break;
+      try {
+        const response = await fetch(endpoint + '/api/health', {
+          headers: { 'X-Library-Token': token },
+          redirect: 'error',
+          signal: AbortSignal.timeout(1000),
+        });
+        if (response.ok) return { endpoint, token, close, child };
+      } catch {
+        /* Uvicorn may still be starting up. */
+      }
+      await delay(100);
+    }
+    throw new Error('Local catalog failed its startup check.');
+  } catch (error) {
+    close();
+    throw error;
+  }
+}

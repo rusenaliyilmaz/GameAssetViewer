@@ -44,7 +44,7 @@ function isAllowedRelative(relativePath) {
   if (!relativePath || relativePath.startsWith('.') || relativePath.split('/').some((part) => part.startsWith('.'))) {
     return false;
   }
-  if (relativePath === 'index.html' || relativePath === 'styles.css') return true;
+  if (relativePath === 'index.html' || relativePath === 'styles.css' || relativePath === 'library-folders.css') return true;
   if (relativePath.startsWith('src/') && path.extname(relativePath).toLowerCase() === '.js') return true;
   if (relativePath.startsWith('node_modules/three/build/')) {
     return ['.js', '.mjs', '.json'].includes(path.extname(relativePath).toLowerCase());

@@ -3,6 +3,7 @@
 // renders search, classic filters, result cards and a detail dialog
 // with type-appropriate previews. See README.md for config.
 
+import { initLibraryFolders } from './library-folders.js';
 import { createApiClient, resolveApiBase, resolveAssetUrl } from './api.js';
 import { PERSPECTIVE_LABELS, escapeHtml, formatBytes, metaEntries, packName, typeLabel } from './assets.js';
 import { cardHtml, placeholderHtml, previewHtml } from './preview.js';
@@ -174,7 +175,9 @@ function renderResults() {
       `<div class="state-panel"><h2>${hasActiveFilters(state.filters) ? 'No matches' : 'No assets yet'}</h2>` +
       `<p>${hasActiveFilters(state.filters)
         ? 'No assets match the current search and filters. Try widening the search or clearing a filter.'
-        : 'The library is empty. Once assets are ingested they will appear here.'}</p>` +
+        : window.libraryFolders
+          ? 'Choose Library folders above to index a folder on this Mac or a connected drive.'
+          : 'The library is empty. Once assets are ingested they will appear here.'}</p>` +
       (hasActiveFilters(state.filters)
         ? `<div class="state-actions"><button type="button" class="button" data-clear-all>Clear search and filters</button></div>`
         : '') +
@@ -187,7 +190,7 @@ function renderResults() {
       ? '1 asset'
       : `Showing ${state.assets.length} of ${state.total} assets`;
   grid.innerHTML = state.assets.map((asset) => cardHtml(asset, state.apiBase, {
-    allowModelThumbnails: Boolean(originalUrlForAsset(asset)),
+    allowModelThumbnails: asset.linked || Boolean(originalUrlForAsset(asset)),
   })).join('');
   attachPreviewFallbacks(grid);
   modelThumbnails = mountModelThumbnails(grid, state.assets, {
@@ -196,6 +199,7 @@ function renderResults() {
 }
 
 function originalUrlForAsset(asset) {
+  if (asset.available === false) return '';
   if (!state.demoMode) return api.originalUrlFor(asset.id, asset);
   const url = asset.original_url || '';
   return /^(data:|blob:|https?:\/\/)/i.test(url) ? url : '';
@@ -311,9 +315,7 @@ function renderDetail() {
   }
   const asset = state.detail;
   if (!asset) return;
-  const originalUrl = state.demoMode
-    ? resolveAssetUrl(asset.original_url, state.apiBase)
-    : api.originalUrlFor(asset.id, asset);
+  const originalUrl = originalUrlForAsset(asset);
   const previewUrl = state.demoMode
     ? resolveAssetUrl(asset.preview_url, state.apiBase)
     : api.previewUrlFor(asset.id, asset);
@@ -329,12 +331,14 @@ function renderDetail() {
     (tags.length ? `<ul class="tags">${tags.map((t) => `<li>${escapeHtml(t)}</li>`).join('')}</ul>` : '') +
     `<dl class="metadata">${metadataRows(asset)}</dl>` +
     `<div class="detail-actions">` +
-    (originalUrl
+    (asset.linked && window.libraryFolders
+      ? `<button type="button" class="button" data-reveal ${asset.available ? '' : 'disabled'}>Show in Finder</button>`
+      : originalUrl
       ? `<a class="button" href="${escapeHtml(originalUrl)}" target="_blank" rel="noopener noreferrer">Open original</a>`
       : `<button type="button" class="button" disabled>Open original</button>`) +
     `<button type="button" class="button button-secondary" data-copy-id>Copy asset ID</button>` +
     `</div>` +
-    `<p class="detail-copy-status" role="status" aria-live="polite"></p>` +
+    `<p class="detail-copy-status" role="status" aria-live="polite">${asset.available === false ? 'Original unavailable. Reconnect the drive or rescan the folder.' : ''}</p>` +
     `</div></div>`;
   attachPreviewFallbacks(body);
   const viewerEl = body.querySelector('[data-model-viewer]');
@@ -401,6 +405,14 @@ function readFormFilters() {
 }
 
 function init() {
+  initLibraryFolders(() => {
+    if (state.demoMode) return;
+    loadFacets();
+    loadAssets();
+    if (state.detail?.linked && $('#detail-dialog').open) {
+      openDetail(state.detail.id, state.lastTrigger);
+    }
+  });
   renderFacets();
   loadFacets();
   loadAssets();
@@ -479,6 +491,11 @@ function init() {
       renderFacets();
       loadAssets();
       syncUrl();
+      return;
+    }
+    if (event.target.closest('[data-reveal]') && state.detail) {
+      const status = $('.detail-copy-status');
+      window.libraryFolders.reveal(state.detail.id).catch((error) => { status.textContent = error.message; });
       return;
     }
     if (event.target.closest('[data-copy-id]') && state.detail) {
