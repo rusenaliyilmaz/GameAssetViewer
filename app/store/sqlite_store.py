@@ -38,7 +38,7 @@ CREATE TABLE IF NOT EXISTS library_folders (
 );
 CREATE TABLE IF NOT EXISTS library_files (
     folder_id TEXT NOT NULL, relative_path TEXT NOT NULL, asset_id TEXT NOT NULL,
-    signature TEXT NOT NULL, generation TEXT NOT NULL,
+    signature TEXT NOT NULL,
     PRIMARY KEY (folder_id, relative_path)
 );
 CREATE INDEX IF NOT EXISTS library_locations ON library_files(asset_id);
@@ -67,6 +67,19 @@ CREATE TABLE IF NOT EXISTS assets (
     created_at          TEXT NOT NULL,
     updated_at          TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS catalog_version (
+    singleton INTEGER PRIMARY KEY CHECK(singleton=1), revision INTEGER NOT NULL
+);
+INSERT OR IGNORE INTO catalog_version VALUES (1,0);
+CREATE TRIGGER IF NOT EXISTS assets_inserted AFTER INSERT ON assets BEGIN
+    UPDATE catalog_version SET revision=revision+1;
+END;
+CREATE TRIGGER IF NOT EXISTS assets_updated AFTER UPDATE OF canonical_text,embedding,id ON assets BEGIN
+    UPDATE catalog_version SET revision=revision+1;
+END;
+CREATE TRIGGER IF NOT EXISTS assets_deleted AFTER DELETE ON assets BEGIN
+    UPDATE catalog_version SET revision=revision+1;
+END;
 CREATE INDEX IF NOT EXISTS linked_assets ON assets(id) WHERE blob_path='';
 CREATE INDEX IF NOT EXISTS assets_by_name ON assets(LOWER(name),id);
 CREATE INDEX IF NOT EXISTS idx_assets_type ON assets (type);
@@ -194,8 +207,7 @@ class SqliteAssetStore(AssetStore):
     def _rank_catalog(self, q, vector):
         """Cache one catalog snapshot, preserving exact full-set fusion and ID tie breaks."""
         with self._lock:
-            version = (len(vector), self._conn.total_changes,
-                       self._conn.execute("PRAGMA data_version").fetchone()[0])
+            version = (len(vector), self._conn.execute("SELECT revision FROM catalog_version").fetchone()[0])
             if self._snapshot is None or self._snapshot[0] != version:
                 self._snapshot = None
                 count = self._conn.execute("SELECT count(*) FROM assets").fetchone()[0]
@@ -248,7 +260,7 @@ class SqliteAssetStore(AssetStore):
                 ):
                     canonical[row["id"]] = row["canonical_text"]
                     values = decode_vector(row["embedding"])
-                    similarity = sum(x*y for x, y in zip(values, query_vector))
+                    similarity = sum(x * y for x, y in zip(values, query_vector))
                     if similarity > 0:
                         vector_scores.append((similarity, row["id"]))
             fts_ids = fts_rank_tokens(canonical, filters.q)

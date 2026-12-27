@@ -1,5 +1,6 @@
 import os
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -54,6 +55,39 @@ class LibraryTests(unittest.TestCase):
         away.rename(self.source)
         self.assertEqual(self.library.locate(asset.id), self.file)
 
+    def test_unchanged_rescan_preserves_search_snapshot(self):
+        self.scan()
+        query = SearchFilters(q="tree")
+        self.store.query(query)
+        snapshot = self.store._snapshot
+        with patch.object(self.store, "upsert", side_effect=AssertionError("asset update")):
+            self.scan()
+        self.assertEqual(self.store.query(query)[1], 1)
+        self.assertIs(self.store._snapshot, snapshot)
+        def count_changes(sql):
+            if "INSERT OR REPLACE INTO library_files" in sql:
+                changes.append(sql)
+        changes = []
+        self.store._conn.set_trace_callback(count_changes)
+        try:
+            self.scan()
+        finally:
+            self.store._conn.set_trace_callback(None)
+        self.assertEqual(changes, [])
+        self.file.unlink()
+        self.scan()
+        self.assertEqual(self.store.query(query)[1], 0)
+
+    def test_explicit_reconnect_after_move(self):
+        asset, = self.scan()
+        with self.assertRaises(ValueError):
+            self.library.add(self.source, reconnect_id=self.key)
+        moved = self.source.rename(self.base / "new mount")
+        self.assertEqual(self.library.add(moved, reconnect_id=self.key), self.key)
+        self.assertIsNone(self.library.locate(asset.id))
+        self.assertEqual(self.scan()[0].id, asset.id)
+        self.assertEqual(self.library.locate(asset.id), moved / self.file.name)
+
     def test_incremental_and_metadata(self):
         first, = self.scan()
         with patch("app.ingest.content_hash_of", side_effect=AssertionError("unnecessary read")):
@@ -83,6 +117,36 @@ class LibraryTests(unittest.TestCase):
         ingest_file(self.store, self.cfg, copy, other)
         self.library.remove(second)
         self.assertEqual((self.cfg.storage_root / self.store.get(asset.id).blob_path).read_bytes(), copy.read_bytes())
+
+    def test_removing_another_folder_while_duplicate_is_pending(self):
+        asset, = self.scan()
+        other = self.base / "Other"
+        other.mkdir()
+        copy = other / self.file.name
+        copy.write_bytes(self.file.read_bytes())
+        key = self.library.add(other)
+        ready = threading.Event()
+        resume = threading.Event()
+        prepare = self.library._prepare
+
+        def hold_record(*args):
+            result = prepare(*args)
+            ready.set()
+            resume.wait(10)
+            return result
+
+        with patch.object(self.library, "_prepare", side_effect=hold_record):
+            self.library.queue(key)
+            try:
+                self.assertTrue(ready.wait(5))
+                with self.assertRaisesRegex(ValueError, "all folder scans"):
+                    self.library.remove(self.key)
+            finally:
+                resume.set()
+            self.library.jobs.submit(lambda: None).result(timeout=10)
+        self.library.remove(self.key)
+        self.assertIsNotNone(self.store.get(asset.id))
+        self.assertEqual(self.library.locate(asset.id), copy)
 
     def test_unreadable_and_escaped_files(self):
         asset, = self.scan()

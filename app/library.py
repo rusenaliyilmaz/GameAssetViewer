@@ -1,15 +1,16 @@
 """Local SQLite library. Originals stay on user-selected volumes."""
 from __future__ import annotations
 
+import logging
 import os
 import stat
 import threading
-import logging
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from uuid import uuid4
 
 from . import embeddings, previews
+
 try:
     from PIL import Image
 except ImportError:
@@ -88,25 +89,42 @@ class Library:
             folder["name"] = Path(row["path"]).name or row["path"]
             folder["status"] = "online" if connected(row) else "offline"
             folder["processed"] = folder["count"]
+            if folder["status"] == "online" and folder["errors"]:
+                folder["status"] = "error"
             with self.lock:
                 folder.update(self.progress.get(row["id"], {}))
             result.append(folder)
         return result
 
-    def add(self, path):
+    def add(self, path, *, reconnect_id=None):
+        if not path or not Path(path).is_absolute():
+            raise ValueError("Choose a folder with the system picker.")
         root = Path(path).resolve(strict=True)
         storage = self.store.settings.storage_root.resolve()
         if not root.is_dir() or root == root.parent or root.is_relative_to(storage):
             raise ValueError("Choose a source folder outside catalog storage.")
-        key = uuid4().hex
+        key = reconnect_id or uuid4().hex
         root_identity = identity(root)
         with self.lock, self.db:
-            for row in self.db.execute("SELECT * FROM library_folders"):
+            if reconnect_id:
+                previous = self._folder(key)
+                if connected(previous):
+                    raise ValueError("The previous folder is online. Rescan it instead.")
+                if self.progress.get(key, {}).get("status") in ("queued", "scanning"):
+                    raise ValueError("Wait for the scan to finish.")
+            for row in self.db.execute("SELECT * FROM library_folders WHERE id<>?", (key,)):
                 existing = Path(row["path"])
                 if existing.is_relative_to(root) or root.is_relative_to(existing) or row["identity"] == root_identity:
                     raise ValueError("This folder overlaps a folder already in the library.")
-            self.db.execute("INSERT INTO library_folders(id,path,identity) VALUES (?,?,?)",
-                            (key, str(root), root_identity))
+            if reconnect_id:
+                # Explicit picker confirmation is required for a different volume.
+                # Retain cached records until an entire successful scan finishes.
+                self.db.execute("UPDATE library_folders SET path=?, identity=? WHERE id=?",
+                                (str(root), root_identity, key))
+                self.db.execute("UPDATE library_files SET signature='' WHERE folder_id=?", (key,))
+            else:
+                self.db.execute("INSERT INTO library_folders(id,path,identity) VALUES (?,?,?)",
+                                (key, str(root), root_identity))
         return key
 
     def _folder(self, key):
@@ -124,8 +142,15 @@ class Library:
             self.progress[key] = {"status": "queued"}
             self.jobs.submit(self.scan, key)
 
-    def _prune(self, key, generation):
-        self.db.execute("DELETE FROM library_files WHERE folder_id=? AND generation<>?", (key, generation))
+    def _prune(self, key, *, remove=False):
+        if not remove:
+            self.db.execute("""
+                DELETE FROM library_files WHERE folder_id=? AND relative_path IN (
+                    SELECT relative_path FROM scan_pending
+                )
+            """, (key,))
+        else:
+            self.db.execute("DELETE FROM library_files WHERE folder_id=?", (key,))
         # A path may have been overwritten in an earlier committed batch.
         self.db.execute("""
             DELETE FROM assets WHERE blob_path='' AND NOT EXISTS (
@@ -136,9 +161,11 @@ class Library:
     def remove(self, key):
         with self.lock, self.db:
             self._folder(key)
-            if self.progress.get(key, {}).get("status") in ("queued", "scanning"):
-                raise ValueError("Wait for the scan to finish.")
-            self._prune(key, "")
+            # A different scan can have a deduplicated record waiting in
+            # its uncommitted batch. Never prune its last persisted location.
+            if any(job["status"] in ("queued", "scanning") for job in self.progress.values()):
+                raise ValueError("Wait for all folder scans to finish before removing a folder.")
+            self._prune(key, remove=True)
             self.db.execute("DELETE FROM library_folders WHERE id=?", (key,))
             self.progress.pop(key, None)
 
@@ -179,30 +206,38 @@ class Library:
             for location, record in batch:
                 if record:
                     self.store.upsert(record, commit=False)
-                self.db.execute("INSERT OR REPLACE INTO library_files VALUES (?,?,?,?,?)", location)
+                if location[2] is not None:
+                    self.db.execute("INSERT OR REPLACE INTO library_files VALUES (?,?,?,?)", location)
+                self.db.execute("DELETE FROM scan_pending WHERE relative_path=?", (location[1],))
         batch.clear()
 
     def scan(self, key):
         folder = self._folder(key)
         root = Path(folder["path"])
-        generation = uuid4().hex
         state = {"status": "scanning", "processed": 0, "errors": 0}
         with self.lock:
             self.progress[key] = state
         try:
             if not connected(folder):
                 raise FileNotFoundError(root)
-            self._walk(folder, root, generation, state)
+            # Only the single scan worker owns this temporary set. No per-file
+            # catalog writes for unchanged locations, even after a prior crash.
+            with self.lock, self.db:
+                self.db.execute("CREATE TEMP TABLE IF NOT EXISTS scan_pending(relative_path TEXT PRIMARY KEY)")
+                self.db.execute("DELETE FROM scan_pending")
+                self.db.execute("INSERT INTO scan_pending SELECT relative_path FROM library_files WHERE folder_id=?", (key,))
+            self._walk(folder, root, state)
             if not connected(folder) or self.stopping.is_set():
                 raise InterruptedError()
             with self.lock, self.db:
                 if not state["errors"]:
-                    self._prune(key, generation)
+                    self._prune(key)
                 self.db.execute("UPDATE library_folders SET last_scan=?, errors=? WHERE id=?",
                                 (_utcnow(), state["errors"], key))
             state["status"] = "error" if state["errors"] else "online"
         except Exception as exc:
-            logging.getLogger(__name__).warning("Scan stopped for %s: %s", key, exc)
+            if connected(folder):
+                logging.getLogger(__name__).warning("Scan stopped for %s: %s", key, exc)
             state.update(status="error", message=str(exc), errors=state["errors"] + 1)
         finally:
             with self.lock:
@@ -210,7 +245,7 @@ class Library:
                     self.progress.pop(key, None)
         return state
 
-    def _walk(self, folder, root, generation, state):
+    def _walk(self, folder, root, state):
         key = folder["id"]
         storage = self.store.settings.storage_root.resolve()
         batch = []
@@ -247,12 +282,12 @@ class Library:
                             "SELECT asset_id FROM library_files WHERE folder_id=? AND relative_path=? AND signature=?",
                             (key, relative, stamp)).fetchone()
                     if old:
-                        asset_id, record = old[0], None
+                        asset_id, record = None, None
                     else:
                         asset_id, record = self._prepare(root, path)
                         if signature(path.stat()) != signature(info):
                             raise OSError("File changed during indexing")
-                    batch.append(((key, relative, asset_id, stamp, generation), record))
+                    batch.append(((key, relative, asset_id, stamp), record))
                     state["processed"] += 1
                 except (OSError, ValueError) as error:
                     failed(error)

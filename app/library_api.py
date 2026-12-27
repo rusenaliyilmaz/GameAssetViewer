@@ -30,6 +30,17 @@ def register_routes(app, library):
         library.queue(key)
         return {"id": key}
 
+    @router.post("/folders/{key}/reconnect")
+    def reconnect(key: str, selection: Selection):
+        try:
+            library.add(selection.path, reconnect_id=key)
+            library.queue(key)
+        except KeyError:
+            raise HTTPException(404, "Unknown folder")
+        except (OSError, ValueError, RuntimeError) as exc:
+            raise HTTPException(400, str(exc)) from exc
+        return {"id": key}
+
     @router.post("/folders/{key}/rescan")
     def rescan(key: str):
         try:

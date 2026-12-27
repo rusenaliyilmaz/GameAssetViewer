@@ -65,7 +65,7 @@ def create_app(store: Any | None = None, settings: Settings | None = None) -> An
     async def lifespan(app):
         if library:
             for folder in library.folders():
-                if folder["status"] == "online":
+                if folder["status"] in ("online", "error"):
                     library.queue(folder["id"])
         try:
             yield
