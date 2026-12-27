@@ -1,0 +1,68 @@
+{
+  "name": "assetindexer-frontend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Dependency-light AssetIndexer asset library frontend (API_CONTRACT.md) with Three.js 3D detail previews and an Electron shell.",
+  "scripts": {
+    "test": "node --test tests/",
+    "check": "for f in src/*.js electron/*.js; do node --check \"$f\" || exit 1; done && npm test",
+    "dev": "electron .",
+    "start": "electron .",
+    "pack": "electron-builder --dir",
+    "dist": "electron-builder"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "main": "electron/main.js",
+  "dependencies": {
+    "three": "^0.170.0"
+  },
+  "devDependencies": {
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.assetindexer.app",
+    "productName": "AssetIndexer",
+    "files": [
+      "index.html",
+      "styles.css",
+      "src/**/*",
+      "electron/**/*",
+      "package.json",
+      "README.md",
+      "API_CONTRACT.md",
+      "!tests/**",
+      "node_modules/three/**"
+    ],
+    "asar": true,
+    "asarUnpack": [
+      "node_modules/three/**"
+    ],
+    "directories": {
+      "output": "release"
+    },
+    "mac": {
+      "category": "public.app-category.developer-tools",
+      "target": [
+        "dmg"
+      ]
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ]
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "Development"
+    }
+  },
+  "allowScripts": {
+    "electron@33.4.11": true
+  }
+}

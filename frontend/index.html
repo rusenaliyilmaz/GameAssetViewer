@@ -1,0 +1,123 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="AssetIndexer — searchable game asset library with type-appropriate previews.">
+  <title>AssetIndexer — Asset Library</title>
+  <link rel="stylesheet" href="./styles.css">
+  <!-- Three.js is loaded lazily by the detail viewer and the shared
+       result-card thumbnail renderer. Bare specifiers resolve to the local `three` package served
+       over HTTP (web static server or the Electron loopback server) --
+       no CDN and no file:// module loading. Run `npm install` first. -->
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "./node_modules/three/build/three.module.js",
+      "three/addons/": "./node_modules/three/examples/jsm/"
+    }
+  }
+  </script>
+  <script type="module" src="./src/app.js"></script>
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">◆</span>
+        <div>
+          <h1>AssetIndexer</h1>
+          <p>Game asset library</p>
+        </div>
+      </div>
+      <div class="header-controls">
+        <span class="mode-pill" id="mode-label">Live API</span>
+        <label class="demo-switch">
+          <input type="checkbox" id="demo-toggle">
+          <span>Demo data</span>
+        </label>
+      </div>
+    </div>
+  </header>
+
+  <main class="layout">
+    <button type="button" class="filters-toggle" id="filters-toggle" aria-expanded="false" aria-controls="filters-panel">
+      Filters <span id="filter-count" class="filter-count" aria-hidden="true"></span>
+    </button>
+
+    <aside class="filters" id="filters-panel" aria-label="Search and filters">
+      <form id="filter-form">
+        <h2>Search</h2>
+        <label class="field">
+          <span>Search assets</span>
+          <input type="search" id="filter-q" name="q" placeholder="Name, description, tag…" autocomplete="off">
+        </label>
+
+        <h2>Classic filters</h2>
+        <label class="field">
+          <span>Type</span>
+          <select id="filter-type" name="type"></select>
+        </label>
+        <label class="field">
+          <span>Style</span>
+          <select id="filter-style" name="style"></select>
+        </label>
+        <label class="field">
+          <span>Creator</span>
+          <select id="filter-creator" name="creator"></select>
+        </label>
+        <label class="field">
+          <span>Engine</span>
+          <select id="filter-engine" name="engine"></select>
+        </label>
+        <label class="field">
+          <span>Perspective</span>
+          <select id="filter-perspective" name="perspective"></select>
+        </label>
+        <label class="field">
+          <span>Pack</span>
+          <select id="filter-pack" name="pack"></select>
+        </label>
+
+        <fieldset class="field size-range">
+          <legend>File size (bytes)</legend>
+          <label>
+            <span>Min</span>
+            <input type="number" id="filter-min-size" name="min_size" min="0" step="1" inputmode="numeric" placeholder="0">
+          </label>
+          <label>
+            <span>Max</span>
+            <input type="number" id="filter-max-size" name="max_size" min="0" step="1" inputmode="numeric" placeholder="Any">
+          </label>
+        </fieldset>
+
+        <div class="form-actions">
+          <button type="submit" class="button">Search</button>
+          <button type="button" class="button button-secondary" id="clear-filters" hidden>Clear filters</button>
+        </div>
+      </form>
+      <p class="filters-note">Filters are applied before retrieval, per the API contract.</p>
+    </aside>
+
+    <section class="results" id="results-section" aria-label="Search results">
+      <div class="results-head">
+        <p class="results-status" id="results-status" role="status" aria-live="polite">Loading assets…</p>
+        <div class="active-filters" id="active-filters" hidden></div>
+      </div>
+      <div class="results-grid" id="results-grid"></div>
+      <div class="results-foot">
+        <button type="button" class="button" id="load-more" hidden>Load more</button>
+      </div>
+    </section>
+  </main>
+
+  <dialog class="detail-dialog" id="detail-dialog" aria-labelledby="detail-title">
+    <button type="button" class="detail-close" id="detail-close" aria-label="Close asset details">×</button>
+    <div id="detail-body"></div>
+  </dialog>
+
+  <noscript>
+    <p class="noscript">AssetIndexer needs JavaScript to search the asset library.</p>
+  </noscript>
+</body>
+</html>

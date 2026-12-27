@@ -1,0 +1,115 @@
+// AssetIndexer Electron main process.
+//
+// Security posture:
+//  * Renderer runs from a 127.0.0.1-only loopback static server
+//    (electron/static-server.js), never file://, so ES modules and
+//    the Three.js import map behave exactly as in a browser.
+//  * contextIsolation: true, nodeIntegration: false, sandbox: true,
+//    no preload script -- the renderer is plain web code with no
+//    Node access. Configuration reaches it only via the existing
+//    ?api= / ?demo= URL parameters.
+//  * Navigation and new windows are restricted to the loopback
+//    origin; http(s) external links open in the system browser.
+//
+// Configuration (environment / CLI):
+//  * ASSETINDEXER_API_URL  -- backend base URL (http/https only)
+//  * ASSETINDEXER_DEMO=1   -- offline demo catalogue (or --demo)
+//  * ASSETINDEXER_PORT     -- pin the loopback port (default: 8765; 0 = ephemeral)
+
+import { app, BrowserWindow, shell } from 'electron';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { buildRendererUrl, resolveElectronConfig } from './config.js';
+import { startStaticServer } from './static-server.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const APP_ROOT = path.resolve(__dirname, '..');
+
+let mainWindow = null;
+let staticServer = null;
+let staticServerPromise = null;
+
+async function ensureStaticServer(config) {
+  if (staticServer) return staticServer;
+  if (!staticServerPromise) {
+    staticServerPromise = startStaticServer({ root: APP_ROOT, port: config.port })
+      .then((server) => {
+        staticServer = server;
+        return server;
+      })
+      .finally(() => { staticServerPromise = null; });
+  }
+  return staticServerPromise;
+}
+
+async function createWindow() {
+  const config = resolveElectronConfig(process.env, process.argv.slice(2));
+  const server = await ensureStaticServer(config);
+  if (mainWindow) return mainWindow;
+  const rendererUrl = buildRendererUrl(server.url, config);
+  const loopbackOrigin = new URL(server.url).origin;
+
+  mainWindow = new BrowserWindow({
+    width: 1280,
+    height: 860,
+    minWidth: 720,
+    minHeight: 480,
+    title: 'AssetIndexer',
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: true,
+      webSecurity: true,
+      allowRunningInsecureContent: false,
+    },
+  });
+
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    if (new URL(url).origin !== loopbackOrigin) {
+      event.preventDefault();
+      if (/^https?:\/\//i.test(url)) shell.openExternal(url);
+    }
+  });
+  mainWindow.webContents.on('will-attach-webview', (event) => event.preventDefault());
+  const window = mainWindow;
+  window.once('closed', () => {
+    if (mainWindow === window) mainWindow = null;
+  });
+
+  await window.loadURL(rendererUrl);
+  return window;
+}
+
+const hasSingleInstanceLock = app.requestSingleInstanceLock();
+if (!hasSingleInstanceLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
+    }
+  });
+
+  app.whenReady().then(createWindow).catch((error) => {
+    console.error('Failed to start AssetIndexer:', error);
+    app.quit();
+  });
+
+  app.on('activate', () => {
+    if (BrowserWindow.getAllWindows().length === 0) {
+      createWindow().catch((error) => console.error('Failed to recreate AssetIndexer window:', error));
+    }
+  });
+  app.on('window-all-closed', () => {
+    if (process.platform !== 'darwin') app.quit();
+  });
+  app.on('before-quit', () => {
+    staticServer?.close?.();
+    staticServer = null;
+  });
+}
