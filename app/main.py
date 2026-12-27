@@ -14,6 +14,7 @@ while this module requires the API extras (``pip install '.[api]'``).
 """
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
@@ -24,9 +25,9 @@ from .search import SearchFilters
 from .store.base import PathEscapeError, safe_join
 
 try:
-    from fastapi import FastAPI, HTTPException, Query
+    from fastapi import FastAPI, HTTPException, Query, Request
     from fastapi.middleware.cors import CORSMiddleware
-    from fastapi.responses import FileResponse
+    from fastapi.responses import FileResponse, JSONResponse
     from pydantic import BaseModel
 
     FASTAPI_AVAILABLE = True
@@ -52,7 +53,27 @@ def create_app(store: Any | None = None, settings: Settings | None = None) -> An
     cfg = settings or get_settings()
     active_store = store if store is not None else get_store(cfg)
     active_store.init_schema()
-    app = FastAPI(title="AssetIndexer", version="0.1.0")
+    library = None
+    if cfg.library_token:
+        from .library import Library
+        from .store.sqlite_store import SqliteAssetStore
+        if not isinstance(active_store, SqliteAssetStore):
+            raise ValueError("Library folders require a local SQLite catalog.")
+        library = Library(active_store)
+
+    @asynccontextmanager
+    async def lifespan(app):
+        if library:
+            for folder in library.folders():
+                if folder["status"] == "online":
+                    library.queue(folder["id"])
+        try:
+            yield
+        finally:
+            if library:
+                library.close()
+
+    app = FastAPI(lifespan=lifespan, title="AssetIndexer", version="0.1.0")
     app.add_middleware(
         CORSMiddleware,
         allow_origins=list(cfg.cors_origins),
@@ -60,6 +81,28 @@ def create_app(store: Any | None = None, settings: Settings | None = None) -> An
         allow_methods=["*"],
         allow_headers=["*"],
     )
+
+    if library:
+        from .library_api import authorize, register_routes
+        register_routes(app, library)
+
+        @app.middleware("http")
+        async def private_catalog(request: Request, call_next):
+            if request.method != "OPTIONS":
+                try:
+                    authorize(request, cfg.library_token)
+                except HTTPException as exc:
+                    return JSONResponse({"detail": exc.detail}, status_code=403)
+                if request.url.path.rstrip("/") == "/api/ingest":
+                    return JSONResponse({"detail": "Use the folder picker."}, status_code=403)
+            return await call_next(request)
+
+    def _json(asset):
+        result = asset.to_json()
+        if library and not asset.blob_path:
+            result["linked"] = True
+            result["available"] = library.locate(asset.id) is not None
+        return result
 
     def _to_filters(
         q: str = "",
@@ -129,11 +172,11 @@ def create_app(store: Any | None = None, settings: Settings | None = None) -> An
         filters = _to_filters(q, type, style, creator, engine, perspective, pack,
                               min_size, max_size, limit, offset)
         items, total = active_store.query(filters)
-        return {"items": [asset.to_json() for asset in items], "total": total}
+        return {"items": [_json(asset) for asset in items], "total": total}
 
     @app.get("/api/assets/{asset_id}")
     def get_asset(asset_id: str) -> dict:
-        return _asset_or_404(asset_id).to_json()
+        return _json(_asset_or_404(asset_id))
 
     @app.get("/api/assets/{asset_id}/preview")
     def get_preview(asset_id: str) -> Any:
@@ -144,6 +187,11 @@ def create_app(store: Any | None = None, settings: Settings | None = None) -> An
     @app.get("/api/assets/{asset_id}/original")
     def get_original(asset_id: str) -> Any:
         asset = _asset_or_404(asset_id)
+        if library and not asset.blob_path:
+            path = library.locate(asset_id)
+            if path is None:
+                raise HTTPException(404, "Original offline or changed. Reconnect the drive and rescan.")
+            return FileResponse(path, media_type=asset.blob_content_type, filename=path.name)
         return _serve_file(asset, asset.blob_path, asset.blob_content_type,
                            "original file missing")
 

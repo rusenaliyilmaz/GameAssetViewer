@@ -13,18 +13,35 @@ makes the store safe for concurrent API use from any thread.
 from __future__ import annotations
 
 import json
+import struct
+
 import sqlite3
 import threading
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+try:
+    import numpy as np
+except ImportError:
+    np = None
+
 from .. import embeddings
 from ..models import Asset
-from ..search import SearchFilters, fts_rank_tokens, order_ids, rrf_fuse, vector_rank
+from ..search import SearchFilters, fts_rank_tokens, order_ids, rrf_fuse
 from .base import AssetStore
 
 SCHEMA = """
+CREATE TABLE IF NOT EXISTS library_folders (
+    id TEXT PRIMARY KEY, path TEXT UNIQUE NOT NULL, identity TEXT NOT NULL,
+    last_scan TEXT, errors INTEGER DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS library_files (
+    folder_id TEXT NOT NULL, relative_path TEXT NOT NULL, asset_id TEXT NOT NULL,
+    signature TEXT NOT NULL, generation TEXT NOT NULL,
+    PRIMARY KEY (folder_id, relative_path)
+);
+CREATE INDEX IF NOT EXISTS library_locations ON library_files(asset_id);
 CREATE TABLE IF NOT EXISTS assets (
     id                  TEXT PRIMARY KEY,
     name                TEXT NOT NULL,
@@ -50,6 +67,8 @@ CREATE TABLE IF NOT EXISTS assets (
     created_at          TEXT NOT NULL,
     updated_at          TEXT NOT NULL
 );
+CREATE INDEX IF NOT EXISTS linked_assets ON assets(id) WHERE blob_path='';
+CREATE INDEX IF NOT EXISTS assets_by_name ON assets(LOWER(name),id);
 CREATE INDEX IF NOT EXISTS idx_assets_type ON assets (type);
 CREATE INDEX IF NOT EXISTS idx_assets_style ON assets (style);
 CREATE INDEX IF NOT EXISTS idx_assets_creator ON assets (creator);
@@ -70,6 +89,17 @@ def _utcnow() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def encode_vector(vector):
+    # Explicit little-endian doubles preserve legacy JSON precision.
+    return struct.pack(f"<{len(vector)}d", *vector)
+
+
+def decode_vector(raw):
+    if isinstance(raw, bytes):
+        return struct.unpack(f"<{len(raw)//8}d", raw)
+    return embeddings.from_blob(raw)
+
+
 class SqliteAssetStore(AssetStore):
     def __init__(self, settings: Any) -> None:
         self.settings = settings
@@ -80,6 +110,7 @@ class SqliteAssetStore(AssetStore):
         # through the lock, so worker threads (FastAPI sync endpoints,
         # ingest jobs) can use one store instance safely.
         self._lock = threading.RLock()
+        self._snapshot = None
         self._conn = sqlite3.connect(str(db_path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
         with self._lock:
@@ -96,7 +127,7 @@ class SqliteAssetStore(AssetStore):
             self._conn.close()
 
     # -- writes ----------------------------------------------------------
-    def upsert(self, record: dict) -> str:
+    def upsert(self, record: dict, *, commit: bool = True) -> str:
         now = _utcnow()
         row = {key: record.get(key) for key in _COLUMNS}
         row["created_at"] = record.get("created_at") or now
@@ -106,7 +137,7 @@ class SqliteAssetStore(AssetStore):
         row["meta"] = json.dumps(record.get("meta") or {}, ensure_ascii=False)
         row["embedding"] = (
             record["embedding"] if isinstance(record.get("embedding"), str)
-            else embeddings.to_blob(record.get("embedding") or [])
+            else encode_vector(record.get("embedding") or [])
         )
         with self._lock:
             existing = self._conn.execute("SELECT created_at FROM assets WHERE id = ?", (record["id"],)).fetchone()
@@ -119,7 +150,8 @@ class SqliteAssetStore(AssetStore):
         values = [row[col] for col in _COLUMNS] + [row["updated_at"]]
         with self._lock:
             self._conn.execute(sql, values)
-            self._conn.commit()
+            if commit:
+                self._conn.commit()
         return "updated" if existing else "inserted"
 
     # -- reads -----------------------------------------------------------
@@ -159,6 +191,41 @@ class SqliteAssetStore(AssetStore):
         where = (" WHERE " + " AND ".join(clauses)) if clauses else ""
         return where, params
 
+    def _rank_catalog(self, q, vector):
+        """Cache one catalog snapshot, preserving exact full-set fusion and ID tie breaks."""
+        with self._lock:
+            version = (len(vector), self._conn.total_changes,
+                       self._conn.execute("PRAGMA data_version").fetchone()[0])
+            if self._snapshot is None or self._snapshot[0] != version:
+                self._snapshot = None
+                count = self._conn.execute("SELECT count(*) FROM assets").fetchone()[0]
+                # Bound vector storage even for large or high-dimensional catalogs.
+                if count * len(vector) * 8 > 512 * 1024**2:
+                    return None
+                matrix = np.zeros((count, len(vector)), dtype=np.float64)
+                ids, texts = [], []
+                for i, row in enumerate(self._conn.execute(
+                    "SELECT id, canonical_text, embedding FROM assets ORDER BY id"
+                )):
+                    ids.append(row[0])
+                    texts.append(" " + " ".join(embeddings.tokenize(row[1])) + " ")
+                    values = decode_vector(row[2])
+                    n = min(len(values), len(vector))
+                    matrix[i, :n] = values[:n]
+                self._snapshot = version, ids, texts, matrix
+            _, ids, texts, matrix = self._snapshot
+        # IDs start in ascending order. Stable sorting preserves ties in both branches.
+        tokens = tuple(" " + word + " " for word in set(embeddings.tokenize(q)))
+        counts = np.fromiter((sum(t in text for t in tokens) for text in texts), dtype=np.int32)
+        dots = np.einsum("ij,j->i", matrix, np.asarray(vector, dtype=np.float64), optimize=False)
+        scores = np.zeros(len(ids))
+        for matches in (counts, dots):
+            valid = np.flatnonzero(matches > 0)
+            ranking = valid[np.argsort(-matches[valid], kind="stable")]
+            scores[ranking] += 1 / (self.settings.rrf_k + np.arange(1, len(ranking) + 1))
+        hits = np.flatnonzero(scores > 0)
+        return [ids[i] for i in hits[np.argsort(-scores[hits], kind="stable")]]
+
     def query(self, filters: SearchFilters) -> tuple[list[Asset], int]:
         where, params = self._filter_sql(filters)
         with self._lock:
@@ -170,25 +237,24 @@ class SqliteAssetStore(AssetStore):
                 ).fetchall()
                 return [Asset.from_row(row) for row in rows], total
 
-            candidates = self._conn.execute(
-                f"SELECT id, canonical_text, embedding FROM assets{where}", params
-            ).fetchall()
-
-        canonical = {row["id"]: row["canonical_text"] for row in candidates}
-        # Both branches run over the FULL classic-filtered candidate set:
-        # no result window, so `total` is the exact fused count and every
-        # page (any offset) is reachable.
-        fts_ids = fts_rank_tokens(canonical, filters.q)
         query_vector = embeddings.embed_query(filters.q, self.settings)
-        # Vector branch: exact cosine over the whole filtered set — a genuine
-        # independent semantic branch with NO lexical gating. Only the
-        # non-positive-cosine floor applies (see vector_rank / README).
-        vec_candidates = [
-            (row["id"], embeddings.from_blob(row["embedding"])) for row in candidates
-        ]
-        vec_ids = vector_rank(vec_candidates, query_vector)
-        scores = rrf_fuse([fts_ids, vec_ids], self.settings.rrf_k)
-        ordered = order_ids(scores)
+        ordered = self._rank_catalog(filters.q, query_vector) if np is not None and not where else None
+        if ordered is None:
+            with self._lock:
+                canonical = {}
+                vector_scores = []
+                for row in self._conn.execute(
+                    f"SELECT id, canonical_text, embedding FROM assets{where}", params
+                ):
+                    canonical[row["id"]] = row["canonical_text"]
+                    values = decode_vector(row["embedding"])
+                    similarity = sum(x*y for x, y in zip(values, query_vector))
+                    if similarity > 0:
+                        vector_scores.append((similarity, row["id"]))
+            fts_ids = fts_rank_tokens(canonical, filters.q)
+            vector_scores.sort(key=lambda pair: (-pair[0], pair[1]))
+            vec_ids = [asset_id for _, asset_id in vector_scores]
+            ordered = order_ids(rrf_fuse([fts_ids, vec_ids], self.settings.rrf_k))
         total = len(ordered)
         page_ids = ordered[filters.offset: filters.offset + filters.limit]
         assets: list[Asset] = []
@@ -207,7 +273,7 @@ class SqliteAssetStore(AssetStore):
                     vector = embed(row["canonical_text"])
                     self._conn.execute(
                         "UPDATE assets SET embedding=?, updated_at=? WHERE id=?",
-                        (embeddings.to_blob(vector), _utcnow(), row["id"]),
+                        (encode_vector(vector), _utcnow(), row["id"]),
                     )
                 self._conn.commit()
             except Exception:

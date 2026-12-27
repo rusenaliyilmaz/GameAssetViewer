@@ -1,0 +1,127 @@
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from app.config import Settings
+from app.ingest import ingest_file
+from app.library import Library
+from app.search import SearchFilters
+from app.store.sqlite_store import SqliteAssetStore
+from tests.helpers import make_png
+from tests.test_api import API_AVAILABLE
+
+
+class LibraryTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.base = Path(tmp.name).resolve()
+        self.source = self.base / "Designs & Props"
+        self.source.mkdir()
+        self.file = self.source / "tree.obj"
+        self.file.write_text("v 1 2 3")
+        self.cfg = Settings(storage_root=self.base / "storage", embedding_backend="hash",
+                            library_token="local-test")
+        self.store = SqliteAssetStore(self.cfg)
+        self.store.init_schema()
+        self.addCleanup(self.store.close)
+        self.library = Library(self.store)
+        self.addCleanup(self.library.close)
+        self.key = self.library.add(self.source)
+
+    def scan(self):
+        result = self.library.scan(self.key)
+        self.assertEqual(result["status"], "online", result)
+        return self.store.query(SearchFilters())[0]
+
+    def test_offline_and_return(self):
+        asset, = self.scan()
+        self.assertFalse(asset.blob_path)
+        self.assertFalse((self.cfg.storage_root / "blobs").exists())
+        self.assertEqual(self.library.locate(asset.id), self.file)
+        away = self.source.rename(self.base / "unmounted")
+        self.assertEqual(self.library.folders()[0]["status"], "offline")
+        self.assertEqual(self.library.scan(self.key)["status"], "error")
+        self.assertIsNone(self.library.locate(asset.id))
+        self.assertEqual(self.store.query(SearchFilters(q="tree"))[1], 1)
+        self.assertTrue((self.cfg.storage_root / asset.preview_path).is_file())
+        self.source.mkdir()
+        (self.source / self.file.name).write_text("v 4 5 6")
+        self.assertIsNone(self.library.locate(asset.id))
+        self.source.rename(self.base / "other")
+        away.rename(self.source)
+        self.assertEqual(self.library.locate(asset.id), self.file)
+
+    def test_incremental_and_metadata(self):
+        first, = self.scan()
+        with patch("app.ingest.content_hash_of", side_effect=AssertionError("unnecessary read")):
+            self.assertEqual(self.scan()[0].id, first.id)
+        old = self.file.stat()
+        self.file.write_text("v 4 5 6")
+        os.utime(self.file, ns=(old.st_atime_ns, old.st_mtime_ns))
+        second, = self.scan()
+        self.assertNotEqual(first.id, second.id)
+        self.file.with_suffix(".json").write_text('{"name":"Oak"}')
+        self.assertEqual(self.scan()[0].name, "Oak")
+        self.file.unlink()
+        self.assertEqual(self.scan(), [])
+
+    def test_duplicate_roots_locations_and_copy_promotion(self):
+        with self.assertRaises(ValueError):
+            self.library.add(self.source)
+        other = self.base / "second"
+        other.mkdir()
+        copy = other / self.file.name
+        copy.write_bytes(self.file.read_bytes())
+        asset, = self.scan()
+        second = self.library.add(other)
+        self.assertEqual(self.library.scan(second)["errors"], 0)
+        self.library.remove(self.key)
+        self.assertEqual(self.library.locate(asset.id), copy)
+        ingest_file(self.store, self.cfg, copy, other)
+        self.library.remove(second)
+        self.assertEqual((self.cfg.storage_root / self.store.get(asset.id).blob_path).read_bytes(), copy.read_bytes())
+
+    def test_unreadable_and_escaped_files(self):
+        asset, = self.scan()
+        self.file.rename(self.base / "elsewhere.obj")
+        self.file.symlink_to(self.base / "elsewhere.obj")
+        self.assertIsNone(self.library.locate(asset.id))
+        with patch("app.library.os.walk", side_effect=OSError("drive gone")):
+            self.assertEqual(self.library.scan(self.key)["status"], "error")
+        self.assertIsNotNone(self.store.get(asset.id))
+        self.assertEqual(self.scan(), [])
+
+    @unittest.skipUnless(API_AVAILABLE, "requires api extras")
+    def test_desktop_api(self):
+        from app.main import create_app
+        from fastapi.testclient import TestClient
+        make_png(self.source / "icon.png")
+        with TestClient(create_app(self.store, self.cfg)) as client:
+            headers = {"X-Library-Token": self.cfg.library_token}
+            base = "/api/library/folders"
+            self.assertEqual(client.get(base).status_code, 403)
+            self.assertEqual(client.post(base, json={"path": "/"}).status_code, 403)
+            self.assertEqual(client.get("/api/assets").status_code, 403)
+            self.assertEqual(client.post("/api/ingest", json={"path": "/"}, headers=headers).status_code, 403)
+            client.headers.update(headers)
+            self.assertEqual(client.get(base).status_code, 200)
+            import time
+            for _ in range(150):
+                if client.get(base, headers=headers).json()[0]["status"] not in ("queued", "scanning"):
+                    break
+                time.sleep(.02)
+            items = client.get("/api/assets").json()["items"]
+            self.assertEqual(len(items), 2)
+            item = next(x for x in items if x["name"] == "tree")
+            self.assertTrue(item["available"])
+            self.assertEqual(client.get(item["original_url"], headers={"X-Library-Token": "wrong"}).status_code, 403)
+            self.assertEqual(client.get(item["original_url"], headers=headers).content, self.file.read_bytes())
+            self.source.rename(self.base / "ejected")
+            self.assertEqual(client.get(item["original_url"], headers=headers).status_code, 404)
+            self.assertFalse(client.get("/api/assets/" + item["id"]).json()["available"])
+            for result in items:
+                self.assertEqual(client.get(result["preview_url"]).status_code, 200)
+            self.assertEqual(client.delete(base + "/" + self.key, headers=headers).status_code, 200)

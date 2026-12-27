@@ -7,7 +7,7 @@ pgvector) without code changes.
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from .embeddings import DEFAULT_MODEL as DEFAULT_EMBEDDING_MODEL
@@ -61,6 +61,7 @@ class Settings:
     page_size: int = DEFAULT_PAGE_SIZE
     ingest_roots: tuple[Path, ...] = ()  # API ingest confinement; empty = storage_root
     cors_origins: tuple[str, ...] = ("*",)
+    library_token: str = field(default="", repr=False)
 
     @property
     def resolved_backend(self) -> str:
@@ -94,4 +95,5 @@ def get_settings() -> Settings:
         page_size=_env_int("ASSETINDEXER_PAGE_SIZE", DEFAULT_PAGE_SIZE),
         ingest_roots=_env_paths("ASSETINDEXER_INGEST_ROOTS", ()),
         cors_origins=cors,
+        library_token=_env_str("ASSETINDEXER_LIBRARY_TOKEN", ""),
     )
