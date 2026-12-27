@@ -2,7 +2,7 @@
 
 Generates unique synthetic assets under ``root`` in
 packs of 500, with category tokens (tree/rock/wood/...) in the filenames
-and a unique comment line per file. Exclusive create only: never
+and a unique comment line per model. Exclusive create only: never
 overwrites, deletes, or builds lists of all files.
 """
 from __future__ import annotations
