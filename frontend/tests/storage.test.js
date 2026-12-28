@@ -6,6 +6,7 @@ import test from 'node:test';
 import {
   catalogHasActiveScans,
   defaultCatalogDirectory,
+  ensureCatalogStorageDirectory,
   ensureStorageDirectory,
   readStorageSetting,
   resolveCatalogStorage,
@@ -89,4 +90,27 @@ test('an unavailable saved index folder is not silently recreated', (t) => {
   assert.equal(existsSync(missing), false);
   ensureStorageDirectory(missing);
   assert.equal(existsSync(missing), true);
+});
+
+test('only default storage is created automatically, never missing saved or locked paths', (t) => {
+  const userData = temporaryDirectory(t);
+  const root = temporaryDirectory(t);
+  const defaultPlan = resolveCatalogStorage({ env: {}, userData, backend: 'gemma' });
+  ensureCatalogStorageDirectory(defaultPlan);
+  assert.equal(existsSync(defaultPlan.path), true);
+
+  const missingSaved = path.join(root, 'missing-saved-index');
+  writeStorageSetting(userData, missingSaved);
+  const savedPlan = resolveCatalogStorage({ env: {}, userData, backend: 'gemma' });
+  assert.throws(() => ensureCatalogStorageDirectory(savedPlan), /ENOENT/);
+  assert.equal(existsSync(missingSaved), false);
+
+  const missingEnv = path.join(root, 'missing-env-index');
+  const envPlan = resolveCatalogStorage({
+    env: { ASSETINDEXER_STORAGE_ROOT: missingEnv },
+    userData,
+    backend: 'gemma',
+  });
+  assert.throws(() => ensureCatalogStorageDirectory(envPlan), /ENOENT/);
+  assert.equal(existsSync(missingEnv), false);
 });

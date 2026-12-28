@@ -57,6 +57,13 @@ export function resolveCatalogStorage({ env = process.env, userData, backend }, 
   return { path: saved || defaultPath, custom: Boolean(saved), locked: false, defaultPath };
 }
 
+export function ensureCatalogStorageDirectory(plan, fsImpl = fs) {
+  return ensureStorageDirectory(plan.path, {
+    create: !plan.custom && !plan.locked,
+    fsImpl,
+  });
+}
+
 export async function catalogHasActiveScans({ endpoint, token }, fetchImpl = fetch) {
   let response;
   try {

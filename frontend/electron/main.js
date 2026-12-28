@@ -22,6 +22,7 @@ import { installLibrary } from './library.js';
 import path from 'node:path';
 import {
   catalogHasActiveScans,
+  ensureCatalogStorageDirectory,
   ensureStorageDirectory,
   resolveCatalogStorage,
   writeStorageSetting,
@@ -61,7 +62,7 @@ async function prepareCatalogStorage() {
     backend: configuredEmbeddingBackend(),
   });
   try {
-    ensureStorageDirectory(plan.path, { create: !plan.custom && !plan.locked });
+    ensureCatalogStorageDirectory(plan);
     return plan;
   } catch (error) {
     if (plan.locked) {
@@ -110,10 +111,12 @@ async function changeCatalogStorage(directory) {
   }
   const next = path.resolve(directory);
   if (next === catalogStorage.path) return { restarting: false, path: next };
+  // Refuse before creating anything when a scan is already active.
   if (catalog && await catalogHasActiveScans(catalog)) {
     throw new Error('Wait for active scans to finish before changing the index folder.');
   }
   ensureStorageDirectory(next);
+  // Recheck after filesystem work, immediately before persisting a new location.
   if (catalog && await catalogHasActiveScans(catalog)) {
     throw new Error('Wait for active scans to finish before changing the index folder.');
   }
