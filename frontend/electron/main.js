@@ -17,7 +17,7 @@
 //  * ASSETINDEXER_PORT     -- pin the loopback port (default: 8765; 0 = ephemeral)
 
 import { app, BrowserWindow, shell, ipcMain, dialog } from 'electron';
-import { configuredEmbeddingCatalog, startCatalog } from './backend.js';
+import { configuredEmbeddingCatalog, packagedRuntimePython, startCatalog } from './backend.js';
 import { installLibrary } from './library.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -53,13 +53,17 @@ async function createWindow() {
   // desktop thumbnail cache; only the trusted window receives API access.
   const server = await ensureStaticServer(config);
   if (mainWindow) return mainWindow;
-  if (process.argv.includes('--library') && !config.demo) {
+  const libraryMode = app.isPackaged || process.argv.includes('--library');
+  if (libraryMode && !config.demo) {
+    const python = process.env.ASSETINDEXER_PYTHON ||
+      (app.isPackaged ? packagedRuntimePython(process.resourcesPath) : undefined);
     catalog ??= await startCatalog({
       root: path.resolve(APP_ROOT, '..'),
       storage:
         process.env.ASSETINDEXER_STORAGE_ROOT ||
         path.join(app.getPath('userData'), configuredEmbeddingCatalog()),
       origin: new URL(server.url).origin,
+      python,
     });
     config.apiUrl = catalog.endpoint;
   }
@@ -120,7 +124,7 @@ if (!hasSingleInstanceLock) {
     .whenReady()
     .then(createWindow)
     .catch((error) => {
-      if (process.argv.includes('--library'))
+      if (app.isPackaged || process.argv.includes('--library'))
         dialog.showErrorBox('Could not open the local catalog', error.message);
       console.error('Failed to start AssetIndexer:', error);
       app.quit();

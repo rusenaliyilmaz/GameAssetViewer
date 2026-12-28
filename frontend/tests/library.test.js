@@ -7,6 +7,7 @@ import {
   configuredEmbeddingBackend,
   configuredEmbeddingCatalog,
   DEFAULT_EMBEDDING_BACKEND,
+  packagedRuntimePython,
   startCatalog,
 } from '../electron/backend.js';
 import { installLibrary } from '../electron/library.js';
@@ -93,6 +94,10 @@ test('desktop catalog defaults to local Gemma and accepts an explicit backend ov
   assert.equal(configuredEmbeddingBackend({ ASSETINDEXER_EMBEDDING_BACKEND: ' OMLX ' }), 'omlx');
   assert.equal(configuredEmbeddingCatalog({}), 'catalog-gemma');
   assert.equal(configuredEmbeddingCatalog({ ASSETINDEXER_EMBEDDING_BACKEND: 'omlx' }), 'catalog-omlx');
+  assert.equal(
+    packagedRuntimePython('/Applications/AssetIndexer Pilot.app/Contents/Resources'),
+    '/Applications/AssetIndexer Pilot.app/Contents/Resources/runtime/bin/python3',
+  );
 });
 
 test('desktop catalog forwards oMLX settings only through the child environment', () => {

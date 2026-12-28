@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
+import path from 'node:path';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 
@@ -12,6 +13,10 @@ export function configuredEmbeddingBackend(env = process.env) {
 
 export function configuredEmbeddingCatalog(env = process.env) {
   return 'catalog-' + configuredEmbeddingBackend(env);
+}
+
+export function packagedRuntimePython(resourcesPath) {
+  return path.join(resourcesPath, 'runtime', 'bin', 'python3');
 }
 
 export function catalogEnvironment({ token, storage, origin, env = process.env }) {
@@ -33,9 +38,10 @@ export async function startCatalog({
   spawnProcess = spawn,
   fetchImpl = fetch,
   env = process.env,
+  python = env.ASSETINDEXER_PYTHON || 'python3',
 }) {
   const token = randomBytes(32).toString('hex');
-  const child = spawnProcess(env.ASSETINDEXER_PYTHON || 'python3', ['-m', 'app.desktop'], {
+  const child = spawnProcess(python, ['-m', 'app.desktop'], {
     cwd: root,
     stdio: ['pipe', 'pipe', 'inherit'],
     env: catalogEnvironment({ token, storage, origin, env }),

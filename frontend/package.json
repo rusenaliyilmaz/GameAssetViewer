@@ -7,12 +7,13 @@
   "scripts": {
     "test": "node --test tests/",
     "check": "for f in src/*.js electron/*.js electron/*.cjs; do node --check \"$f\" || exit 1; done && npm test",
+    "prepare:runtime": "node scripts/prepare-runtime.mjs",
     "dev": "electron .",
     "library": "electron . --library",
     "test:library": "electron tools/library-smoke.cjs",
     "start": "electron .",
-    "pack": "electron-builder --dir",
-    "dist": "electron-builder"
+    "pack": "npm run prepare:runtime && electron-builder --dir --mac --arm64",
+    "dist": "npm run prepare:runtime && electron-builder --mac --arm64"
   },
   "engines": {
     "node": ">=18"
@@ -26,18 +27,36 @@
     "electron-builder": "^25.1.8"
   },
   "build": {
-    "appId": "com.assetindexer.app",
-    "productName": "AssetIndexer",
+    "appId": "com.assetindexer.pilot",
+    "productName": "AssetIndexer Pilot",
+    "artifactName": "AssetIndexer-Pilot-${version}-${arch}.${ext}",
+    "afterPack": "scripts/after-pack.cjs",
     "files": [
       "index.html",
       "styles.css",
+      "library-folders.css",
       "src/**/*",
       "electron/**/*",
       "package.json",
-      "README.md",
-      "API_CONTRACT.md",
       "!tests/**",
       "node_modules/three/**"
+    ],
+    "extraResources": [
+      {
+        "from": "../app",
+        "to": "app",
+        "filter": [
+          "**/*.py",
+          "!**/__pycache__/**"
+        ]
+      },
+      {
+        "from": "runtime",
+        "to": "runtime",
+        "filter": [
+          "**/*"
+        ]
+      }
     ],
     "asar": true,
     "asarUnpack": [
@@ -48,9 +67,16 @@
     },
     "mac": {
       "category": "public.app-category.developer-tools",
+      "icon": "build/icon.icns",
+      "identity": null,
+      "hardenedRuntime": false,
+      "gatekeeperAssess": false,
       "target": [
         "dmg"
       ]
+    },
+    "dmg": {
+      "title": "AssetIndexer Pilot ${version}"
     },
     "win": {
       "target": [
