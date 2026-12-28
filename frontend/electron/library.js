@@ -7,6 +7,8 @@ export function installLibrary({
   endpoint,
   token,
   request = fetch,
+  storageInfo = null,
+  changeStorage = null,
 }) {
   async function call(route, method = 'GET', body) {
     const response = await request(endpoint + '/api/library/' + route, {
@@ -48,6 +50,12 @@ export function installLibrary({
   }
 
   const uuid = /^[a-f0-9]{32}$/;
+  const storage = () => storageInfo && {
+    path: storageInfo.path,
+    custom: Boolean(storageInfo.custom),
+    locked: Boolean(storageInfo.locked),
+    defaultPath: storageInfo.defaultPath,
+  };
   const actions = {
     async list() {
       const rows = await call('folders');
@@ -75,6 +83,47 @@ export function installLibrary({
       const { path } = await call('locations/' + id);
       shell.showItemInFolder(path);
       return true;
+    },
+    async storage() {
+      return storage();
+    },
+    async chooseStorage() {
+      if (!storageInfo || typeof changeStorage !== 'function') {
+        throw new Error('Index folder selection is unavailable.');
+      }
+      if (storageInfo.locked) {
+        throw new Error('The index folder is controlled by ASSETINDEXER_STORAGE_ROOT.');
+      }
+      const folders = await call('folders');
+      if (folders.some((folder) => ['queued', 'scanning'].includes(folder.status))) {
+        throw new Error('Wait for active scans to finish before changing the index folder.');
+      }
+      const selection = await dialog.showOpenDialog(window, {
+        title: 'Choose index folder',
+        defaultPath: storageInfo.path,
+        properties: ['openDirectory', 'createDirectory'],
+        buttonLabel: 'Use This Folder',
+      });
+      if (selection.canceled || !selection.filePaths.length) return null;
+      const selected = selection.filePaths[0];
+      if (selected === storageInfo.path) return { restarting: false, path: selected };
+      const { response } = await dialog.showMessageBox(window, {
+        type: 'question',
+        message: 'Use this index folder?',
+        detail:
+          selected +
+          '\n\nAssetIndexer will restart to use this folder. The existing catalog stays in its current folder, and source assets are untouched.',
+        buttons: ['Cancel', 'Restart and Use Folder'],
+        cancelId: 0,
+        defaultId: 0,
+      });
+      if (response !== 1) return null;
+      const result = await changeStorage(selected);
+      if (result?.restarting) {
+        storageInfo.path = result.path;
+        storageInfo.custom = result.path !== storageInfo.defaultPath;
+      }
+      return result;
     },
   };
   const contents = window.webContents;

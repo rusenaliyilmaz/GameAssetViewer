@@ -1,0 +1,61 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import test from 'node:test';
+import {
+  defaultCatalogDirectory,
+  readStorageSetting,
+  resolveCatalogStorage,
+  STORAGE_SETTINGS_FILE,
+  writeStorageSetting,
+} from '../electron/storage.js';
+
+function temporaryDirectory(testContext) {
+  const directory = mkdtempSync(path.join(tmpdir(), 'assetindexer-storage-'));
+  testContext.after(() => rmSync(directory, { recursive: true, force: true }));
+  return directory;
+}
+
+test('catalog storage defaults to the backend directory and honors the environment override', (t) => {
+  const userData = temporaryDirectory(t);
+  const defaults = resolveCatalogStorage({ env: {}, userData, backend: 'omlx' });
+  assert.deepEqual(defaults, {
+    path: defaultCatalogDirectory(userData, 'omlx'),
+    custom: false,
+    locked: false,
+    defaultPath: defaultCatalogDirectory(userData, 'omlx'),
+  });
+  const override = resolveCatalogStorage({
+    env: { ASSETINDEXER_STORAGE_ROOT: '/Volumes/Fast/Asset Index' },
+    userData,
+    backend: 'omlx',
+  });
+  assert.equal(override.path, '/Volumes/Fast/Asset Index');
+  assert.equal(override.locked, true);
+});
+
+test('a chosen index folder is written atomically, read on restart, and can reset to default', (t) => {
+  const userData = temporaryDirectory(t);
+  const chosen = path.join(temporaryDirectory(t), 'AssetIndexer Index');
+  mkdirSync(chosen);
+  writeStorageSetting(userData, chosen);
+  const settingsFile = path.join(userData, STORAGE_SETTINGS_FILE);
+  assert.deepEqual(JSON.parse(readFileSync(settingsFile, 'utf8')), { indexDirectory: chosen });
+  assert.equal(readStorageSetting(userData), chosen);
+  assert.equal(resolveCatalogStorage({ env: {}, userData, backend: 'gemma' }).path, chosen);
+  assert.equal(resolveCatalogStorage({ env: {}, userData, backend: 'gemma' }).custom, true);
+
+  writeStorageSetting(userData, null);
+  assert.equal(readStorageSetting(userData), null);
+  assert.equal(resolveCatalogStorage({ env: {}, userData, backend: 'gemma' }).path,
+    defaultCatalogDirectory(userData, 'gemma'));
+});
+
+test('corrupt or relative saved storage settings fall back safely', (t) => {
+  const userData = temporaryDirectory(t);
+  writeFileSync(path.join(userData, STORAGE_SETTINGS_FILE), '{broken');
+  assert.equal(readStorageSetting(userData), null);
+  writeFileSync(path.join(userData, STORAGE_SETTINGS_FILE), JSON.stringify({ indexDirectory: 'relative/path' }));
+  assert.equal(readStorageSetting(userData), null);
+});

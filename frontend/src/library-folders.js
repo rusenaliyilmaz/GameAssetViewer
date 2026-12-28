@@ -36,6 +36,9 @@ export function initLibraryFolders(onChange = () => {}) {
     pending: new Set(),
     previous: new Map(),
     errorSource: null,
+    storage: null,
+    indexing: 0,
+    restarting: false,
   };
   const notify = () => {
     if (!state.disposed) onChange();
@@ -92,6 +95,26 @@ export function initLibraryFolders(onChange = () => {}) {
   const body = make('div', 'library-dialog__body'),
     error = make('p', 'library-error', ''),
     list = make('ul', 'library-list');
+  const storageSection = make('section', 'library-storage');
+  storageSection.setAttribute('aria-labelledby', 'library-storage-title');
+  const storageInfo = make('div', 'library-storage__info');
+  const storageTitle = make('h3', 'library-storage__title', 'Index folder');
+  storageTitle.id = 'library-storage-title';
+  const storagePath = make('p', 'library-storage__path', 'Loading…');
+  const storageNote = make(
+    'p',
+    'library-storage__note',
+    'Catalog database, vectors, and previews are stored here. Your original assets stay in place. Changing it restarts AssetIndexer.',
+  );
+  storageInfo.append(storageTitle, storagePath, storageNote);
+  const chooseStorageButton = make(
+    'button',
+    'button button-secondary library-storage__button',
+    'Choose folder…',
+  );
+  chooseStorageButton.type = 'button';
+  storageSection.append(storageInfo, chooseStorageButton);
+  storageSection.hidden = typeof api.storage !== 'function';
   const empty = make(
     'p',
     'library-empty',
@@ -101,7 +124,7 @@ export function initLibraryFolders(onChange = () => {}) {
   error.hidden = true;
   empty.hidden = true;
   list.setAttribute('aria-label', 'Indexed folders');
-  body.append(error, list, empty);
+  body.append(error, storageSection, list, empty);
   const foot = make('div', 'library-dialog__foot');
   const note = make(
     'p',
@@ -136,7 +159,32 @@ export function initLibraryFolders(onChange = () => {}) {
     add.setAttribute('aria-disabled', String(value));
     for (const refs of state.rows.values())
       refs.actions.forEach((button) => button.setAttribute('aria-disabled', String(value)));
+    syncStorageControl();
     schedulePoll();
+  }
+  function syncStorageControl() {
+    const unavailable = typeof api.storage !== 'function' || !state.storage;
+    const locked = Boolean(state.storage?.locked);
+    const blocked = unavailable || locked || state.busy || state.restarting || state.indexing > 0;
+    chooseStorageButton.disabled = blocked;
+    chooseStorageButton.setAttribute('aria-disabled', String(blocked));
+    chooseStorageButton.title = state.restarting
+      ? 'Restarting AssetIndexer…'
+      : locked
+        ? 'Controlled by ASSETINDEXER_STORAGE_ROOT.'
+        : state.indexing > 0
+          ? 'Wait for all scans to finish before changing the index folder.'
+          : '';
+  }
+  function updateStorage(info) {
+    state.storage = info || null;
+    storageSection.hidden = typeof api.storage !== 'function' || !info;
+    storagePath.textContent = info?.path || 'Unavailable';
+    storagePath.title = info?.path || '';
+    storageNote.textContent = info?.locked
+      ? 'This location is set by ASSETINDEXER_STORAGE_ROOT. Catalog database, vectors, and previews are stored here.'
+      : 'Catalog database, vectors, and previews are stored here. Your original assets stay in place. Changing it restarts AssetIndexer.';
+    syncStorageControl();
   }
   function schedulePoll() {
     if (state.disposed) return;
@@ -233,6 +281,8 @@ export function initLibraryFolders(onChange = () => {}) {
   function updateRows(folders) {
     const disconnected = folders.filter((folder) => folder.status === 'offline').length;
     const indexing = folders.filter((folder) => isScanning(folder.status)).length;
+    state.indexing = indexing;
+    syncStorageControl();
     trigger.textContent =
       'Library folders' +
       (indexing ? ' · Scanning' : disconnected ? ' · ' + disconnected + ' offline' : '');
@@ -288,9 +338,13 @@ export function initLibraryFolders(onChange = () => {}) {
     if (state.inFlight) return state.inFlight;
     state.inFlight = (async () => {
       try {
-        const folders = await api.list();
+        const [folders, storage] = await Promise.all([
+          api.list(),
+          typeof api.storage === 'function' ? api.storage() : Promise.resolve(null),
+        ]);
         if (state.disposed) return null;
         if (!Array.isArray(folders)) throw new Error('Library folders returned an invalid list.');
+        updateStorage(storage);
         if (state.errorSource === 'poll') clearError();
         const scansFinished = updateRows(folders);
         if (!silent && scansFinished) notify();
@@ -372,6 +426,23 @@ export function initLibraryFolders(onChange = () => {}) {
       setBusy(false);
     }
   }
+  async function chooseIndexFolder() {
+    if (state.busy || state.restarting || state.storage?.locked) return;
+    setBusy(true);
+    clearError();
+    try {
+      const result = await api.chooseStorage();
+      if (result === null) return;
+      if (result?.restarting) {
+        state.restarting = true;
+        chooseStorageButton.textContent = 'Restarting…';
+      }
+    } catch (problem) {
+      showError(problem);
+    } finally {
+      setBusy(false);
+    }
+  }
   load({ silent: true });
   trigger.addEventListener('click', () => {
     if (state.open) return;
@@ -388,6 +459,7 @@ export function initLibraryFolders(onChange = () => {}) {
     trigger.focus();
   });
   add.addEventListener('click', addFolder);
+  chooseStorageButton.addEventListener('click', chooseIndexFolder);
   document.body.append(dialog);
   return () => {
     state.disposed = true;
