@@ -1,25 +1,26 @@
 # Local library pilot
 
-On an Apple Silicon Mac (Mac17,6, macOS 26.5.2), indexing 100,000 generated files in place took about 77 seconds. An unchanged rescan took 3.4 seconds. The first search after opening a fresh index took about one second. The test measured the store directly, excluding Electron rendering and HTTP.
+On an Apple Silicon Mac (Mac17,6, macOS 26.5.2), indexing 100,000 generated files in place took 78.5 seconds. An unchanged rescan took 3.7 seconds. The first query after initial indexing took 975 ms, and the first query after closing and reopening the catalog took 996 ms. The test measured the store directly, excluding Electron rendering and HTTP.
 
-The last run used one fresh fixture folder, followed by a metadata-only scan. Over three mixed runs the initial scan took 76–77 seconds, and the unchanged scan took 3.3–3.4 seconds.
+The latest run used one fresh fixture folder, followed by a metadata-only scan.
 
 | Measured operation | Last run |
 | --- | ---: |
-| Initial index | 76.68 s |
-| Unchanged rescan | 3.37 s |
-| First search after opening | 1000 ms |
-| First search after unchanged rescan | 35.5 ms |
-| Warm search median / p95, connected | 48.2 / 58.0 ms |
-| Warm search median / p95, disconnected | 47.9 / 55.7 ms |
+| Initial index | 78.55 s |
+| Unchanged rescan | 3.68 s |
+| First query after initial indexing (in-process cold cache) | 975 ms |
+| First query after an unchanged rescan | 35.0 ms |
+| First query after closing and reopening the catalog | 996 ms |
+| Warm search median / p95, connected | 48.0 / 55.5 ms |
+| Warm search median / p95, disconnected | 47.4 / 55.3 ms |
 
-The last run reported 281.7 MiB peak process RSS and 489.0 MiB catalog files including SQLite journals and previews. Source files and Electron memory are excluded. The benchmark checks catalog count, unchanged-scan hash calls and reuse of the warm search snapshot. It exercises the initial cold query separately. A warm p95 of 100 ms offline and 500 ms online, an unchanged scan of 60 seconds and a 2 GiB resident-memory budget were the review panel’s pilot targets.
+The last run reported 283.4 MiB peak process RSS and 481.4 MiB catalog files after closing the catalog connections. Source files and Electron memory are excluded. The benchmark checks catalog count, unchanged-scan hash calls and reuse of the warm search snapshot. It exercises the initial cold query separately. It also verifies that renaming the source reports the folder as `offline`, makes a sample original unavailable, returns identical asset IDs and totals for all 100 online/offline queries, and reproduces the same results after reopening the catalog. A warm p95 of 100 ms offline and 500 ms online, an unchanged scan of 60 seconds and a 2 GiB resident-memory budget were the review panel’s pilot targets.
 
 ## Reproduce
 
 From a checkout with the Python API extras installed, run `python -m tools.benchmark_library --count 100000 --queries 100`. Each invocation creates an empty SQLite catalog and a new synthetic folder in temporary storage, then removes both. Allow several GB of temporary free space. Use `--count 1000 --queries 10` for a quick check.
 
-The workload consists of 98,000 tiny OBJ triangles, 1,000 PNG images and 1,000 short WAVs. It includes real discovery, hashing, hash vectors (256 dimensions), preview generation and database writes. Each search phase runs 100 unfiltered text queries returning up to 24 assets. The second phase renames the source directory to simulate a disconnected drive. The p95 is the sample at zero-based index `floor(.95 × (n−1))` after sorting.
+The workload consists of 98,000 tiny OBJ triangles, 1,000 PNG images and 1,000 short WAVs. It includes real discovery, hashing, hash vectors (256 dimensions), preview generation and database writes. Each search phase runs 100 unfiltered text queries returning up to 24 assets. The second phase renames the source directory and verifies that the folder is offline and cached search results are unchanged. The p95 is the sample at zero-based index `floor(.95 × (n−1))` after sorting. The reopen measurement closes both the library and SQLite store, releases the cached snapshot, reopens the catalog, and checks the first query against the pre-close result.
 
 ## Pilot boundary
 

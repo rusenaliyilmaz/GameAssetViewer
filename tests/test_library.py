@@ -24,7 +24,8 @@ class LibraryTests(unittest.TestCase):
         self.file = self.source / "tree.obj"
         self.file.write_text("v 1 2 3")
         self.cfg = Settings(storage_root=self.base / "storage", embedding_backend="hash",
-                            library_token="local-test")
+                            library_token="local-test",
+                            cors_origins=("http://127.0.0.1:8765",))
         self.store = SqliteAssetStore(self.cfg)
         self.store.init_schema()
         self.addCleanup(self.store.close)
@@ -102,6 +103,27 @@ class LibraryTests(unittest.TestCase):
         self.file.unlink()
         self.assertEqual(self.scan(), [])
 
+    def test_symlinked_sidecar_target_change_refreshes_metadata(self):
+        metadata = self.source / "shared_metadata.json"
+        metadata.write_text('{"name":"Before"}', encoding="utf-8")
+        sidecar = self.file.with_name(self.file.name + ".json")
+        try:
+            sidecar.symlink_to(metadata)
+        except OSError as exc:
+            self.skipTest(f"symlinks not supported: {exc}")
+        self.assertEqual(self.scan()[0].name, "Before")
+        metadata.write_text('{"name":"After target edit"}', encoding="utf-8")
+        updated, = self.scan()
+        self.assertEqual(updated.name, "After target edit")
+
+    def test_linked_scan_repairs_stale_preview_content_type(self):
+        asset, = self.scan()
+        self.assertEqual(asset.preview_content_type, "image/svg+xml")
+        self.store.update_preview_content_type(asset.id, "application/octet-stream")
+        self.file.touch()
+        repaired, = self.scan()
+        self.assertEqual(repaired.preview_content_type, "image/svg+xml")
+
     def test_duplicate_roots_locations_and_copy_promotion(self):
         with self.assertRaises(ValueError):
             self.library.add(self.source)
@@ -166,10 +188,28 @@ class LibraryTests(unittest.TestCase):
         with TestClient(create_app(self.store, self.cfg)) as client:
             headers = {"X-Library-Token": self.cfg.library_token}
             base = "/api/library/folders"
-            self.assertEqual(client.get(base).status_code, 403)
+            origin = "http://127.0.0.1:8765"
+            denied = client.get(base, headers={"Origin": origin})
+            self.assertEqual(denied.status_code, 403)
+            self.assertEqual(denied.json(), {"detail": "Desktop access required"})
+            self.assertEqual(denied.headers.get("access-control-allow-origin"), origin)
+            preflight = client.options(
+                base,
+                headers={
+                    "Origin": origin,
+                    "Access-Control-Request-Method": "GET",
+                    "Access-Control-Request-Headers": "x-library-token",
+                },
+            )
+            self.assertEqual(preflight.status_code, 200)
+            self.assertEqual(preflight.headers.get("access-control-allow-origin"), origin)
             self.assertEqual(client.post(base, json={"path": "/"}).status_code, 403)
             self.assertEqual(client.get("/api/assets").status_code, 403)
-            self.assertEqual(client.post("/api/ingest", json={"path": "/"}, headers=headers).status_code, 403)
+            blocked_ingest = client.post(
+                "/api/ingest", json={"path": "/"}, headers={**headers, "Origin": origin}
+            )
+            self.assertEqual(blocked_ingest.status_code, 403)
+            self.assertEqual(blocked_ingest.headers.get("access-control-allow-origin"), origin)
             client.headers.update(headers)
             self.assertEqual(client.get(base).status_code, 200)
             import time

@@ -35,6 +35,7 @@ export function initLibraryFolders(onChange = () => {}) {
     rows: new Map(),
     pending: new Set(),
     previous: new Map(),
+    errorSource: null,
   };
   const notify = () => {
     if (!state.disposed) onChange();
@@ -111,7 +112,8 @@ export function initLibraryFolders(onChange = () => {}) {
   add.type = 'button';
   foot.append(note, add);
   dialog.append(head, body, foot);
-  function showError(problem) {
+  function showError(problem, source = 'action') {
+    state.errorSource = source;
     const message =
       problem instanceof Error
         ? problem.message
@@ -120,6 +122,7 @@ export function initLibraryFolders(onChange = () => {}) {
     error.hidden = false;
   }
   function clearError() {
+    state.errorSource = null;
     error.hidden = true;
     error.textContent = '';
   }
@@ -261,7 +264,7 @@ export function initLibraryFolders(onChange = () => {}) {
         state.pending.add(id);
         api.rescan(id).catch((error) => {
           state.pending.delete(id);
-          showError(error);
+          showError(error, 'poll');
         });
       }
       state.previous.set(id, folder.status);
@@ -285,11 +288,12 @@ export function initLibraryFolders(onChange = () => {}) {
         const folders = await api.list();
         if (state.disposed) return null;
         if (!Array.isArray(folders)) throw new Error('Library folders returned an invalid list.');
+        if (state.errorSource === 'poll') clearError();
         const scansFinished = updateRows(folders);
         if (!silent && scansFinished) notify();
         return { folders, scansFinished };
       } catch (problem) {
-        showError(problem);
+        showError(problem, 'poll');
         return null;
       } finally {
         state.inFlight = null;

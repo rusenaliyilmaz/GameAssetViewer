@@ -74,13 +74,6 @@ def create_app(store: Any | None = None, settings: Settings | None = None) -> An
                 library.close()
 
     app = FastAPI(lifespan=lifespan, title="AssetIndexer", version="0.1.0")
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=list(cfg.cors_origins),
-        allow_credentials=False,
-        allow_methods=["*"],
-        allow_headers=["*"],
-    )
 
     if library:
         from .library_api import authorize, register_routes
@@ -96,6 +89,14 @@ def create_app(store: Any | None = None, settings: Settings | None = None) -> An
                 if request.url.path.rstrip("/") == "/api/ingest":
                     return JSONResponse({"detail": "Use the folder picker."}, status_code=403)
             return await call_next(request)
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=list(cfg.cors_origins),
+        allow_credentials=False,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 
     def _json(asset):
         result = asset.to_json()

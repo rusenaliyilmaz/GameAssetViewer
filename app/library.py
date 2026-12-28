@@ -16,7 +16,13 @@ try:
 except ImportError:
     Image = None
 
-from .ingest import EXTENSION_MAP, build_record
+from .ingest import (
+    EXTENSION_MAP,
+    OutsideRootError,
+    _resolve_inside_root,
+    build_record,
+    sidecar_candidates,
+)
 from .store.sqlite_store import SqliteAssetStore, _utcnow
 
 
@@ -37,6 +43,36 @@ def connected(folder):
 
 def signature(info):
     return f"{info.st_ino}:{info.st_size}:{info.st_mtime_ns}:{info.st_ctime_ns}"
+
+
+def sidecar_signature(path: Path, root: Path) -> str:
+    """Fingerprint the bytes' source used by load_sidecar, including link targets."""
+    try:
+        info = path.lstat()
+    except OSError:
+        return "missing"
+    if stat.S_ISLNK(info.st_mode):
+        try:
+            resolved = _resolve_inside_root(path, root)
+        except OutsideRootError:
+            return "outside:" + signature(info)
+        try:
+            target = resolved.stat()
+        except OSError:
+            return "broken:" + signature(info)
+        return "link:" + signature(info) + ":" + signature(target)
+    return ("file:" if stat.S_ISREG(info.st_mode) else "other:") + signature(info)
+
+
+def sidecar_stamp(path: Path, root: Path, names: set[str] | None = None) -> str:
+    parts = []
+    for candidate in sidecar_candidates(path):
+        if names is not None and candidate.name not in names:
+            continue
+        fingerprint = sidecar_signature(candidate, root)
+        if fingerprint != "missing":
+            parts.append(f"|{candidate.name}:{fingerprint}")
+    return "".join(parts)
 
 
 def cached_preview(settings, path, record):
@@ -193,8 +229,13 @@ class Library:
 
     def _prepare(self, root, path):
         record, hint, _ = build_record(self.store, self.store.settings, path, root)
+        if hint == "refresh":
+            return record["id"], {
+                "id": record["id"],
+                "_refresh_preview_type": record["_refresh_preview_type"],
+            }
         existing = self.store.get(record["id"])
-        if existing and (existing.blob_path or hint in ("skip", "refresh")):
+        if existing and (existing.blob_path or hint == "skip"):
             return record["id"], None
         record["blob_path"] = ""
         record["embedding"] = embeddings.embed_document(record["canonical_text"], self.store.settings)
@@ -205,7 +246,12 @@ class Library:
         with self.lock, self.db:
             for location, record in batch:
                 if record:
-                    self.store.upsert(record, commit=False)
+                    if "_refresh_preview_type" in record:
+                        self.store.update_preview_content_type(
+                            record["id"], record["_refresh_preview_type"], commit=False
+                        )
+                    else:
+                        self.store.upsert(record, commit=False)
                 if location[2] is not None:
                     self.db.execute("INSERT OR REPLACE INTO library_files VALUES (?,?,?,?)", location)
                 self.db.execute("DELETE FROM scan_pending WHERE relative_path=?", (location[1],))
@@ -273,10 +319,8 @@ class Library:
                     if not stat.S_ISREG(info.st_mode):
                         continue
                     relative = str(path.relative_to(root))
-                    stamp = signature(info)
-                    for filename in (name + ".meta.json", name + ".json", path.stem + ".json"):
-                        if filename in sidecars:
-                            stamp += "|" + filename + signature((parent / filename).lstat())
+                    sidecar_state = sidecar_stamp(path, root, sidecars)
+                    stamp = signature(info) + sidecar_state
                     with self.lock:
                         old = self.db.execute(
                             "SELECT asset_id FROM library_files WHERE folder_id=? AND relative_path=? AND signature=?",
@@ -285,8 +329,11 @@ class Library:
                         asset_id, record = None, None
                     else:
                         asset_id, record = self._prepare(root, path)
-                        if signature(path.stat()) != signature(info):
-                            raise OSError("File changed during indexing")
+                        if (
+                            signature(path.stat()) != signature(info)
+                            or sidecar_stamp(path, root) != sidecar_state
+                        ):
+                            raise OSError("File or sidecar changed during indexing")
                     batch.append(((key, relative, asset_id, stamp), record))
                     state["processed"] += 1
                 except (OSError, ValueError) as error:
