@@ -94,11 +94,14 @@
     <rect width="337" height="220" rx="14" fill="#ffffff" stroke="#e3ded4"/>
     <g clip-path="url(#mediaClip)">
       <rect width="337" height="120" fill="url(#knight)"/>
-      <path d="M150 24 L187 24 L197 48 L187 67 L187 91 L150 91 L150 67 L140 48Z" fill="#9ca3af"/>
-      <rect x="157" y="39" width="24" height="7" rx="3" fill="#171a21"/>
-      <path d="M137 91 L200 91 L215 120 L122 120Z" fill="#6b7280"/>
-      <path d="M213 35 L225 35 L225 112 L213 112Z" fill="#d1d5db"/>
-      <path d="M207 35 L231 35 L219 20Z" fill="#f2a93b"/>
+      <path d="M126 118 L144 84 L193 84 L211 118Z" fill="#6b7280"/>
+      <path d="M150 40 L187 40 L197 62 L187 82 L150 82 L140 62Z" fill="#9ca3af"/>
+      <rect x="158" y="54" width="24" height="7" rx="3" fill="#171a21"/>
+      <path d="M158 82 L179 82 L186 118 L151 118Z" fill="#7b828f"/>
+      <path d="M233 42 L243 42 L243 112 L233 112Z" fill="#d1d5db"/>
+      <path d="M226 42 L251 42 L238 22Z" fill="#f2a93b"/>
+      <path d="M224 112 L252 112 L252 118 L224 118Z" fill="#9ca3af"/>
+      <path d="M112 84 L140 62 M197 62 L225 84" stroke="#9ca3af" stroke-width="9" stroke-linecap="round"/>
     </g>
     <rect x="10" y="94" width="76" height="20" rx="10" fill="#171a21" opacity="0.9"/>
     <text x="20" y="108" fill="#ffffff" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="10" font-weight="700">3D MODEL</text>
