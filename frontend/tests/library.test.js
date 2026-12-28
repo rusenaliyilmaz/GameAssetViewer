@@ -7,6 +7,7 @@ import {
   configuredEmbeddingBackend,
   configuredEmbeddingCatalog,
   DEFAULT_EMBEDDING_BACKEND,
+  packagedRuntimePython,
   startCatalog,
 } from '../electron/backend.js';
 import { installLibrary } from '../electron/library.js';
@@ -111,6 +112,10 @@ test('desktop catalog defaults to local Gemma and accepts an explicit backend ov
   assert.equal(configuredEmbeddingBackend({ ASSETINDEXER_EMBEDDING_BACKEND: ' OMLX ' }), 'omlx');
   assert.equal(configuredEmbeddingCatalog({}), 'catalog-gemma');
   assert.equal(configuredEmbeddingCatalog({ ASSETINDEXER_EMBEDDING_BACKEND: 'omlx' }), 'catalog-omlx');
+  assert.equal(
+    packagedRuntimePython('/Applications/AssetIndexer Pilot.app/Contents/Resources'),
+    '/Applications/AssetIndexer Pilot.app/Contents/Resources/runtime/bin/python3',
+  );
 });
 
 test('desktop catalog forwards oMLX settings only through the child environment', () => {
@@ -123,6 +128,9 @@ test('desktop catalog forwards oMLX settings only through the child environment'
     ASSETINDEXER_EMBEDDING_BATCH_SIZE: '32',
     ASSETINDEXER_EMBEDDING_BASE_URL: 'http://127.0.0.1:7650/v1',
     ASSETINDEXER_EMBEDDING_API_KEY: apiKey,
+    PYTHONHOME: '/wrong/python',
+    PYTHONPATH: '/wrong/modules',
+    PYTHONDONTWRITEBYTECODE: '0',
   };
   const childEnv = catalogEnvironment({
     token: 'catalog-session-token',
@@ -138,6 +146,10 @@ test('desktop catalog forwards oMLX settings only through the child environment'
   assert.equal(childEnv.ASSETINDEXER_EMBEDDING_API_KEY, apiKey);
   assert.equal(childEnv.ASSETINDEXER_STORAGE_ROOT.includes(apiKey), false);
   assert.equal(childEnv.ASSETINDEXER_EMBEDDING_BASE_URL.includes(apiKey), false);
+  assert.equal(childEnv.PYTHONHOME, undefined);
+  assert.equal(childEnv.PYTHONPATH, undefined);
+  assert.equal(childEnv.PYTHONDONTWRITEBYTECODE, '1');
+  assert.equal(childEnv.PYTHONNOUSERSITE, '1');
   assert.equal(inherited.ASSETINDEXER_EMBEDDING_BACKEND, ' OMLX ');
 });
 

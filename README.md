@@ -20,11 +20,11 @@ npm --prefix frontend run library
 Choose **Library folders → Add folder…** once for each source. Start with a small folder on each drive. This SQLite desktop mode reads the originals in place. It stores metadata, vectors and generated previews in the Electron user data directory under `catalog-gemma`. Set `ASSETINDEXER_STORAGE_ROOT` to choose an explicit local catalog before the first launch. The existing CLI ingest command still copies originals.
 
 * Scans run in a single background queue when folders are added and when the app opens. **Rescan** checks changes on demand. The desktop checks for drive status changes and queues a rescan on return. Changes during a connected session appear after a rescan. The signature includes inode, size, modification and change times, plus sidecar information.
-* **Library folders → Choose folder…** selects where the SQLite catalog, cached vectors and previews are stored. AssetIndexer remembers the choice in its local user-data settings and restarts into that folder. Existing catalog files remain in the previous folder, and source assets are left untouched. Folder changes wait for active scans. `ASSETINDEXER_STORAGE_ROOT` locks the location when you need an explicit override.
+* **Library folders → Choose folder…** selects where the SQLite catalog, cached vectors and previews are stored. AssetIndexer remembers the choice in `~/Library/Application Support/AssetIndexer/library-settings.json` and restarts into that folder. Existing catalog files remain in the previous folder, and source assets are left untouched. Folder changes wait for active scans. `ASSETINDEXER_STORAGE_ROOT` locks the location when you need an explicit override.
 * Search, tags and stored thumbnails remain available offline. Images receive 256-pixel thumbnails when supported, small WAVs receive waveforms, and supported models reuse rendered thumbnails after caching. Other formats, oversized files and models without a cached render may show a type placeholder. Playable originals and interactive 3D previews require a connected source.
 * **Show in Finder** uses a connected, matching location for that content ID. Copies on several drives share a catalog entry. Reconnect the drive at the same path or use **Reconnect…** to select a moved folder. Confirm the replacement carefully. After a successful scan the library drops references missing from the new folder. **Remove** unlinks the root and keeps its files intact.
 * The desktop uses a private, short-lived loopback server and a separate SQLite catalog. Search combines word matching with local `google/embeddinggemma-2` semantic vectors. New or changed assets are embedded in batches and the vectors stay in SQLite, so unchanged rescans and later launches reuse them. The model is loaded once per process, preferring the local Hugging Face cache and downloading only when absent. Set `ASSETINDEXER_EMBEDDING_BACKEND=hash` only for an explicit lightweight fallback, which uses a separate `catalog-hash` directory. Set `ASSETINDEXER_PYTHON` to an absolute interpreter path if the app cannot find your virtual environment.
-* This launcher uses Python from the checkout. Electron's ordinary demo and remote API modes still run via `npm --prefix frontend run dev`. The packaged installer does not bundle a Python runtime.
+* The checkout launcher uses Python from `.venv`. Electron's ordinary demo and remote API modes still run via `npm --prefix frontend run dev`. The packaged pilot bundles its own backend runtime, and `ASSETINDEXER_PYTHON` can still override the interpreter.
 
 ### Optional oMLX embeddings on this Mac
 
@@ -52,6 +52,18 @@ If oMLX is stopped, rejects the key, lacks the configured model, times out, or r
 | `oMLX could not load model ... HTTP 409` | Restart oMLX and load EmbeddingGemma before any VLM. On 0.8.8 or newer this order constraint is fixed. |
 
 Run the [100,000-file pilot](docs/library-pilot.md) against generated files using `python -m tools.benchmark_library`.
+
+### Build the macOS pilot app
+
+From the repository root with `.venv` and frontend dependencies installed, run:
+
+```sh
+npm --prefix frontend run dist
+```
+
+This produces `frontend/release/AssetIndexer-Pilot-0.1.0-arm64.dmg`. The disk image contains **AssetIndexer Pilot.app**, a self-contained arm64 Electron app with the backend Python source and relocatable CPython dependencies. Open the DMG, drag **AssetIndexer Pilot** to Applications, and launch it normally. Packaged launches open Library folders directly. The app is ad-hoc signed for local pilot use and is not Developer ID signed or notarized.
+
+The default Gemma backend works inside the app without the checkout or oMLX. To use oMLX embeddings, launch the packaged app from a terminal with `ASSETINDEXER_EMBEDDING_BACKEND=omlx` and `ASSETINDEXER_EMBEDDING_API_KEY` set. The **Index folder** control persists its selection under `~/Library/Application Support/AssetIndexer/library-settings.json`, independent of the app product name, and restarts into the selected catalog.
 
 ## Stack decision
 

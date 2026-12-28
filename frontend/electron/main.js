@@ -17,7 +17,7 @@
 //  * ASSETINDEXER_PORT     -- pin the loopback port (default: 8765; 0 = ephemeral)
 
 import { app, BrowserWindow, shell, ipcMain, dialog } from 'electron';
-import { configuredEmbeddingBackend, startCatalog } from './backend.js';
+import { configuredEmbeddingBackend, packagedRuntimePython, startCatalog } from './backend.js';
 import { installLibrary } from './library.js';
 import path from 'node:path';
 import {
@@ -42,8 +42,12 @@ let staticServerPromise = null;
 
 function persistStorageChoice(directory, defaultPath) {
   const custom = path.resolve(directory) !== path.resolve(defaultPath);
-  writeStorageSetting(app.getPath('userData'), custom ? directory : null);
+  writeStorageSetting(librarySettingsDirectory(), custom ? directory : null);
   return { ...catalogStorage, path: path.resolve(directory), custom };
+}
+
+function librarySettingsDirectory() {
+  return path.join(app.getPath('appData'), 'AssetIndexer');
 }
 
 async function stopCatalogServices() {
@@ -59,6 +63,7 @@ async function prepareCatalogStorage() {
   const plan = resolveCatalogStorage({
     env: process.env,
     userData: app.getPath('userData'),
+    settingsDirectory: librarySettingsDirectory(),
     backend: configuredEmbeddingBackend(),
   });
   try {
@@ -94,7 +99,7 @@ async function prepareCatalogStorage() {
     }
     if (choice.response === 1) {
       ensureStorageDirectory(plan.defaultPath);
-      writeStorageSetting(app.getPath('userData'), null);
+      writeStorageSetting(librarySettingsDirectory(), null);
       return { ...plan, path: plan.defaultPath, custom: false };
     }
     app.quit();
@@ -146,13 +151,17 @@ async function createWindow() {
   // desktop thumbnail cache; only the trusted window receives API access.
   const server = await ensureStaticServer(config);
   if (mainWindow) return mainWindow;
-  if (process.argv.includes('--library') && !config.demo) {
+  const libraryMode = app.isPackaged || process.argv.includes('--library');
+  if (libraryMode && !config.demo) {
     catalogStorage ??= await prepareCatalogStorage();
     if (!catalogStorage) return null;
+    const python = process.env.ASSETINDEXER_PYTHON ||
+      (app.isPackaged ? packagedRuntimePython(process.resourcesPath) : undefined);
     catalog ??= await startCatalog({
       root: path.resolve(APP_ROOT, '..'),
       storage: catalogStorage.path,
       origin: new URL(server.url).origin,
+      python,
     });
     config.apiUrl = catalog.endpoint;
   }
@@ -222,7 +231,7 @@ if (!hasSingleInstanceLock) {
     .whenReady()
     .then(createWindow)
     .catch((error) => {
-      if (process.argv.includes('--library'))
+      if (app.isPackaged || process.argv.includes('--library'))
         dialog.showErrorBox('Could not open the local catalog', error.message);
       console.error('Failed to start AssetIndexer:', error);
       app.quit();
