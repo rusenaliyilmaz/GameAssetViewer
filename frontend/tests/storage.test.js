@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {
+  catalogHasActiveScans,
   defaultCatalogDirectory,
   readStorageSetting,
   resolveCatalogStorage,
@@ -45,6 +46,9 @@ test('a chosen index folder is written atomically, read on restart, and can rese
   assert.equal(readStorageSetting(userData), chosen);
   assert.equal(resolveCatalogStorage({ env: {}, userData, backend: 'gemma' }).path, chosen);
   assert.equal(resolveCatalogStorage({ env: {}, userData, backend: 'gemma' }).custom, true);
+  for (const backend of ['gemma', 'hash', 'omlx']) {
+    assert.equal(resolveCatalogStorage({ env: {}, userData, backend }).path, chosen);
+  }
 
   writeStorageSetting(userData, null);
   assert.equal(readStorageSetting(userData), null);
@@ -58,4 +62,21 @@ test('corrupt or relative saved storage settings fall back safely', (t) => {
   assert.equal(readStorageSetting(userData), null);
   writeFileSync(path.join(userData, STORAGE_SETTINGS_FILE), JSON.stringify({ indexDirectory: 'relative/path' }));
   assert.equal(readStorageSetting(userData), null);
+});
+
+test('main-process storage guard detects active scans and rejects failed checks', async () => {
+  const seen = [];
+  const fetchImpl = async (url, options) => {
+    seen.push({ url, options });
+    return { ok: true, json: async () => [{ status: 'online' }, { status: 'scanning' }] };
+  };
+  assert.equal(await catalogHasActiveScans({ endpoint: 'http://127.0.0.1:41129', token: 'secret' }, fetchImpl), true);
+  assert.equal(seen[0].url, 'http://127.0.0.1:41129/api/library/folders');
+  assert.equal(seen[0].options.headers['X-Library-Token'], 'secret');
+  await assert.rejects(
+    catalogHasActiveScans({ endpoint: 'http://127.0.0.1:41129', token: 'secret' }, async () => {
+      throw new Error('connection refused');
+    }),
+    /Could not verify active scans/,
+  );
 });

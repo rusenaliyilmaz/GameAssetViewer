@@ -119,6 +119,30 @@ class ConfigTests(unittest.TestCase):
                     store.close()
             self.assertEqual(len(paths), len(settings))
 
+    def test_user_chosen_index_folder_never_reuses_gemma_db_for_omlx(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            chosen = Path(tmp) / "Chosen Index Folder"
+            chosen.mkdir()
+            gemma = Settings(storage_root=chosen, embedding_backend="gemma")
+            omlx = Settings(storage_root=chosen, embedding_backend="omlx")
+            stores = []
+            try:
+                for settings in (gemma, omlx):
+                    store = SqliteAssetStore(settings)
+                    store.init_schema()
+                    stores.append(store)
+                paths = [
+                    store._conn.execute("PRAGMA database_list").fetchone()[2]
+                    for store in stores
+                ]
+            finally:
+                for store in stores:
+                    store.close()
+            self.assertEqual(len(set(paths)), 2)
+            self.assertEqual(Path(paths[0]).resolve(), (chosen / "assets.db").resolve())
+            self.assertIn("-omlx-", Path(paths[1]).name)
+            self.assertEqual(Path(paths[1]).parent.resolve(), chosen.resolve())
+
 
 if __name__ == "__main__":
     unittest.main()

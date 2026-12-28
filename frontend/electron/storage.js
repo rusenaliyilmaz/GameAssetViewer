@@ -48,3 +48,25 @@ export function resolveCatalogStorage({ env = process.env, userData, backend }, 
   const saved = readStorageSetting(userData, fsImpl);
   return { path: saved || defaultPath, custom: Boolean(saved), locked: false, defaultPath };
 }
+
+export async function catalogHasActiveScans({ endpoint, token }, fetchImpl = fetch) {
+  let response;
+  try {
+    response = await fetchImpl(endpoint + '/api/library/folders', {
+      headers: { 'X-Library-Token': token },
+      redirect: 'error',
+      signal: AbortSignal.timeout(5000),
+    });
+  } catch {
+    throw new Error('Could not verify active scans. Try changing the index folder again.');
+  }
+  if (!response.ok) throw new Error('Could not verify active scans. Try changing the index folder again.');
+  let folders;
+  try {
+    folders = await response.json();
+  } catch {
+    throw new Error('The catalog returned an invalid folder status.');
+  }
+  if (!Array.isArray(folders)) throw new Error('The catalog returned an invalid folder status.');
+  return folders.some((folder) => ['queued', 'scanning'].includes(folder?.status));
+}

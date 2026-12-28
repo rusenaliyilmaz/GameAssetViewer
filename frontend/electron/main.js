@@ -21,7 +21,7 @@ import { configuredEmbeddingBackend, startCatalog } from './backend.js';
 import { installLibrary } from './library.js';
 import fs from 'node:fs';
 import path from 'node:path';
-import { resolveCatalogStorage, writeStorageSetting } from './storage.js';
+import { catalogHasActiveScans, resolveCatalogStorage, writeStorageSetting } from './storage.js';
 import { fileURLToPath } from 'node:url';
 import { buildRendererUrl, resolveElectronConfig } from './config.js';
 import { startStaticServer } from './static-server.js';
@@ -44,6 +44,15 @@ function persistStorageChoice(directory, defaultPath) {
   const custom = path.resolve(directory) !== path.resolve(defaultPath);
   writeStorageSetting(app.getPath('userData'), custom ? directory : null);
   return { ...catalogStorage, path: path.resolve(directory), custom };
+}
+
+async function stopCatalogServices() {
+  const runningCatalog = catalog;
+  catalog = null;
+  if (runningCatalog) await runningCatalog.close();
+  const server = staticServer;
+  staticServer = null;
+  if (server?.close) await server.close();
 }
 
 async function prepareCatalogStorage() {
@@ -103,7 +112,11 @@ async function changeCatalogStorage(directory) {
   const next = path.resolve(directory);
   if (next === catalogStorage.path) return { restarting: false, path: next };
   ensureStorageDirectory(next);
+  if (catalog && await catalogHasActiveScans(catalog)) {
+    throw new Error('Wait for active scans to finish before changing the index folder.');
+  }
   catalogStorage = persistStorageChoice(next, catalogStorage.defaultPath);
+  await stopCatalogServices();
   setTimeout(() => {
     app.relaunch();
     app.exit(0);
