@@ -25,6 +25,31 @@ Choose **Library folders → Add folder…** once for each source. Start with a 
 * The desktop uses a private, short-lived loopback server and a separate SQLite catalog. Search combines word matching with local `google/embeddinggemma-2` semantic vectors. New or changed assets are embedded in batches and the vectors stay in SQLite, so unchanged rescans and later launches reuse them. The model is loaded once per process, preferring the local Hugging Face cache and downloading only when absent. Set `ASSETINDEXER_EMBEDDING_BACKEND=hash` only for an explicit lightweight fallback, which uses a separate `catalog-hash` directory. Set `ASSETINDEXER_PYTHON` to an absolute interpreter path if the app cannot find your virtual environment.
 * This launcher uses Python from the checkout. Electron's ordinary demo and remote API modes still run via `npm --prefix frontend run dev`. The packaged installer does not bundle a Python runtime.
 
+### Optional oMLX embeddings on this Mac
+
+The default provider runs `google/embeddinggemma-2` inside the AssetIndexer Python process. To use the model already served by oMLX instead, opt in before launching the desktop:
+
+```sh
+export ASSETINDEXER_EMBEDDING_BACKEND=omlx
+export ASSETINDEXER_EMBEDDING_MODEL=embeddinggemma-2-mxfp8
+export ASSETINDEXER_EMBEDDING_BASE_URL=http://127.0.0.1:7650/v1
+export ASSETINDEXER_EMBEDDING_API_KEY="$OMLX_API_KEY"  # omit when oMLX has no auth
+npm --prefix frontend run library
+```
+
+The model and base URL values shown above are the oMLX defaults, so only `ASSETINDEXER_EMBEDDING_BACKEND` is required when oMLX uses its default address and no authentication. A fresh process from oMLX 0.8.7 can serve EmbeddingGemma 2 when it loads that model before any VLM. After a VLM has loaded, 0.8.7 returns HTTP 409 and caches that failure until oMLX restarts. Restart oMLX, load EmbeddingGemma first, and retry the scan. oMLX 0.8.8 or newer removes this load-order constraint. AssetIndexer keeps the API key in the child environment and never puts it in a command line, URL, or error message.
+
+oMLX uses its own `catalog-omlx` directory. SQLite filenames also include a hash of the backend, model, and dimension, so a custom `ASSETINDEXER_STORAGE_ROOT` or model change cannot reuse vectors from another space. The default Gemma catalog remains `catalog-gemma/assets.db`. Add folders again in the new catalog after switching. Switching back reuses the previous catalog, and source files are never moved or deleted.
+
+If oMLX is stopped, rejects the key, lacks the configured model, times out, or returns malformed data, the scan shows the reason and saves no partial batch. AssetIndexer does not silently fall back to Gemma or hash vectors. Unchanged rescans and later launches reuse vectors that were already stored successfully.
+
+| Error | Fix |
+| --- | --- |
+| `oMLX embedding server is unavailable` | Start oMLX and verify `ASSETINDEXER_EMBEDDING_BASE_URL`. |
+| `oMLX rejected the API key` | Set `ASSETINDEXER_EMBEDDING_API_KEY` to the key configured in oMLX. |
+| `oMLX model ... is unavailable` | Install or select `embeddinggemma-2-mxfp8`, or change `ASSETINDEXER_EMBEDDING_MODEL`. |
+| `oMLX could not load model ... HTTP 409` | Restart oMLX and load EmbeddingGemma before any VLM. On 0.8.8 or newer this order constraint is fixed. |
+
 Run the [100,000-file pilot](docs/library-pilot.md) against generated files using `python -m tools.benchmark_library`.
 
 ## Stack decision
@@ -39,8 +64,8 @@ Run the [100,000-file pilot](docs/library-pilot.md) against generated files usin
   deterministic token-match FTS branch + exact cosine computed in Python.
   Used for tests and dependency-free local runs.
 - **Ingestion and the SQLite fallback are stdlib-only** when the explicit
-  `hash` test backend is selected. Production semantic embeddings use
-  `google/embeddinggemma-2` through SentenceTransformers (768-dimensional
+  `hash` test backend is selected. Semantic embeddings use
+  `google/embeddinggemma-2` through SentenceTransformers or oMLX (768-dimensional
   native output, truncated and L2-normalized to 256 dimensions by default).
 
 ## Layout
@@ -130,9 +155,12 @@ migration header.
 | `ASSETINDEXER_DATABASE_URL` | — | Postgres DSN (production backend) |
 | `ASSETINDEXER_STORAGE_ROOT` | `./var/storage` | blobs, previews, SQLite DB |
 | `ASSETINDEXER_EMBEDDING_DIM` | `256` | must match `vector(256)` in the migration; change only before first migrate |
-| `ASSETINDEXER_EMBEDDING_BACKEND` | `gemma` | `gemma` for semantic search; `hash` only for explicit tests/fixtures |
-| `ASSETINDEXER_EMBEDDING_MODEL` | `google/embeddinggemma-2` | local SentenceTransformers model ID |
+| `ASSETINDEXER_EMBEDDING_BACKEND` | `gemma` | `gemma` (in-process), `omlx` (local server), or `hash` for explicit fixtures |
+| `ASSETINDEXER_EMBEDDING_MODEL` | per backend | `google/embeddinggemma-2` for Gemma, `embeddinggemma-2-mxfp8` for oMLX |
 | `ASSETINDEXER_EMBEDDING_BATCH_SIZE` | `32` | new/changed assets embedded per model call |
+| `ASSETINDEXER_EMBEDDING_BASE_URL` | `http://127.0.0.1:7650/v1` | OpenAI-compatible oMLX endpoint base |
+| `ASSETINDEXER_EMBEDDING_API_KEY` | — | optional oMLX bearer key, passed only in the request header |
+| `ASSETINDEXER_EMBEDDING_TIMEOUT` | `120` | oMLX request timeout in seconds |
 | `ASSETINDEXER_RRF_K` | `60` | reciprocal rank fusion constant |
 | `ASSETINDEXER_SEARCH_BRANCH_LIMIT` | `100` | reserved for the phase-2 ANN candidate window; does **not** cap MVP results (totals are exact) |
 | `ASSETINDEXER_MAX_LIMIT` / `ASSETINDEXER_PAGE_SIZE` | `200` / `50` | API pagination bounds |
@@ -278,10 +306,13 @@ tests (`tests/test_api.py`) auto-skip when fastapi/httpx are absent.
 
 ## Phase 2 opportunities
 
-- Run `python3 -m app.cli reindex` after changing embedding backend, model, or
-  dimensions. Gemma uses `SearchQuery` for queries and `Document` for assets;
-  the existing 256-dimensional pgvector column is preserved through MRL
-  truncation. Install the runtime with `pip install '.[embeddings]'`.
+- Embedding backend, model, and dimension changes use separate SQLite catalog
+  identities. Add or rescan the library in the new catalog. Run
+  `python3 -m app.cli reindex` only when vectors in an existing catalog must
+  be recomputed in place. Gemma uses `SearchQuery` for queries and `Document`
+  for assets. The existing 256-dimensional pgvector column is preserved
+  through MRL truncation. Install the embedded runtime with
+  `pip install '.[embeddings]'`.
 - ANN vector index (HNSW, pgvector >= 0.5.0) with exact rerank of an
   over-fetched candidate window, replacing the exact scan at 100k+ scale
   (steps documented in the migration header; recall must be measured

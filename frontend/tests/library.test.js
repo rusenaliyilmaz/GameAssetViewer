@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { requestModelThumbnail } from '../src/model-thumbnails.js';
-import { configuredEmbeddingBackend, DEFAULT_EMBEDDING_BACKEND } from '../electron/backend.js';
+import {
+  configuredEmbeddingBackend,
+  configuredEmbeddingCatalog,
+  DEFAULT_EMBEDDING_BACKEND,
+} from '../electron/backend.js';
 import { installLibrary } from '../electron/library.js';
 import { initLibraryFolders } from '../src/library-folders.js';
 import { cardHtml, previewHtml } from '../src/preview.js';
@@ -83,6 +87,9 @@ test('desktop catalog defaults to local Gemma and accepts an explicit backend ov
   assert.equal(configuredEmbeddingBackend({}), 'gemma');
   assert.equal(configuredEmbeddingBackend({ ASSETINDEXER_EMBEDDING_BACKEND: 'hash' }), 'hash');
   assert.equal(configuredEmbeddingBackend({ ASSETINDEXER_EMBEDDING_BACKEND: ' GEMMA ' }), 'gemma');
+  assert.equal(configuredEmbeddingBackend({ ASSETINDEXER_EMBEDDING_BACKEND: ' OMLX ' }), 'omlx');
+  assert.equal(configuredEmbeddingCatalog({}), 'catalog-gemma');
+  assert.equal(configuredEmbeddingCatalog({ ASSETINDEXER_EMBEDDING_BACKEND: 'omlx' }), 'catalog-omlx');
 });
 
 test('a recovered poll clears a transient poll error without hiding action errors', async () => {

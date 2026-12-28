@@ -1,0 +1,90 @@
+"""Configuration and catalog-isolation tests for embedding settings."""
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from app.config import Settings, get_settings
+
+
+class ConfigTests(unittest.TestCase):
+    def test_default_settings_keep_local_gemma_backend(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {
+            "ASSETINDEXER_STORAGE_ROOT": tmp,
+        }, clear=True):
+            settings = get_settings()
+        self.assertEqual(settings.embedding_backend, "gemma")
+        self.assertEqual(settings.embedding_model, "google/embeddinggemma-2")
+        self.assertEqual(settings.embedding_dim, 256)
+
+    def test_omlx_defaults_and_explicit_environment_overrides(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {
+            "ASSETINDEXER_STORAGE_ROOT": tmp,
+            "ASSETINDEXER_EMBEDDING_BACKEND": " OMLX ",
+            "ASSETINDEXER_EMBEDDING_API_KEY": "top-secret-key",
+        }, clear=True):
+            settings = get_settings()
+        self.assertEqual(settings.embedding_backend, "omlx")
+        self.assertEqual(settings.embedding_model, "embeddinggemma-2-mxfp8")
+        self.assertEqual(settings.embedding_base_url, "http://127.0.0.1:7650/v1")
+        self.assertEqual(settings.embedding_timeout_seconds, 120.0)
+        self.assertNotIn("top-secret-key", repr(settings))
+
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {
+            "ASSETINDEXER_STORAGE_ROOT": tmp,
+            "ASSETINDEXER_EMBEDDING_BACKEND": "omlx",
+            "ASSETINDEXER_EMBEDDING_MODEL": "custom-gemma",
+            "ASSETINDEXER_EMBEDDING_DIM": "512",
+            "ASSETINDEXER_EMBEDDING_BATCH_SIZE": "4",
+            "ASSETINDEXER_EMBEDDING_BASE_URL": "http://127.0.0.1:9000/v1",
+            "ASSETINDEXER_EMBEDDING_API_KEY": "top-secret-key",
+            "ASSETINDEXER_EMBEDDING_TIMEOUT": "7.5",
+        }, clear=True):
+            settings = get_settings()
+        self.assertEqual(settings.embedding_model, "custom-gemma")
+        self.assertEqual(settings.embedding_dim, 512)
+        self.assertEqual(settings.embedding_batch_size, 4)
+        self.assertEqual(settings.embedding_base_url, "http://127.0.0.1:9000/v1")
+        self.assertEqual(settings.embedding_timeout_seconds, 7.5)
+        self.assertNotIn("top-secret-key", repr(settings))
+
+    def test_direct_omlx_settings_resolve_provider_model_default(self):
+        settings = Settings(embedding_backend=" OMLX ")
+        self.assertEqual(settings.embedding_backend, "omlx")
+        self.assertEqual(settings.embedding_model, "embeddinggemma-2-mxfp8")
+
+    def test_omlx_and_custom_embedding_identities_use_separate_sqlite_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            gemma = Settings(storage_root=root, embedding_backend="gemma")
+            hash_backend = Settings(storage_root=root, embedding_backend="hash")
+            omlx_256 = Settings(storage_root=root, embedding_backend="omlx")
+            omlx_512 = Settings(
+                storage_root=root,
+                embedding_backend="omlx",
+                embedding_dim=512,
+            )
+            explicit_path = Settings(
+                sqlite_path=root / "custom.db",
+                embedding_backend="omlx",
+                embedding_model="embeddinggemma-2-mxfp8",
+                embedding_dim=256,
+            )
+            self.assertEqual(gemma.sqlite_file(), root / "assets.db")
+            self.assertEqual(hash_backend.sqlite_file(), root / "assets.db")
+            self.assertEqual(omlx_256.sqlite_file().parent, root)
+            self.assertIn("-omlx-", omlx_256.sqlite_file().name)
+            self.assertNotEqual(omlx_256.sqlite_file(), omlx_512.sqlite_file())
+            self.assertEqual(omlx_256.sqlite_file(), Settings(
+                storage_root=root,
+                embedding_backend="omlx",
+                embedding_model="embeddinggemma-2-mxfp8",
+                embedding_dim=256,
+            ).sqlite_file())
+            self.assertNotEqual(explicit_path.sqlite_file(), root / "custom.db")
+            self.assertEqual(explicit_path.sqlite_file().suffix, ".db")
+
+
+if __name__ == "__main__":
+    unittest.main()

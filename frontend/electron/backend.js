@@ -10,6 +10,10 @@ export function configuredEmbeddingBackend(env = process.env) {
   return typeof value === 'string' && value.trim() ? value.trim().toLowerCase() : DEFAULT_EMBEDDING_BACKEND;
 }
 
+export function configuredEmbeddingCatalog(env = process.env) {
+  return 'catalog-' + configuredEmbeddingBackend(env);
+}
+
 // The server binds its own ephemeral port. No token in command lines or URLs.
 export async function startCatalog({ root, storage, origin }) {
   const token = randomBytes(32).toString('hex');
