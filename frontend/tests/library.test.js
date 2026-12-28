@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { requestModelThumbnail } from '../src/model-thumbnails.js';
 import {
+  catalogEnvironment,
   configuredEmbeddingBackend,
   configuredEmbeddingCatalog,
   DEFAULT_EMBEDDING_BACKEND,
@@ -90,6 +91,34 @@ test('desktop catalog defaults to local Gemma and accepts an explicit backend ov
   assert.equal(configuredEmbeddingBackend({ ASSETINDEXER_EMBEDDING_BACKEND: ' OMLX ' }), 'omlx');
   assert.equal(configuredEmbeddingCatalog({}), 'catalog-gemma');
   assert.equal(configuredEmbeddingCatalog({ ASSETINDEXER_EMBEDDING_BACKEND: 'omlx' }), 'catalog-omlx');
+});
+
+test('desktop catalog forwards oMLX settings only through the child environment', () => {
+  const apiKey = 'test-omlx-secret';
+  const inherited = {
+    PATH: '/usr/bin',
+    ASSETINDEXER_EMBEDDING_BACKEND: ' OMLX ',
+    ASSETINDEXER_EMBEDDING_MODEL: 'embeddinggemma-2-mxfp8',
+    ASSETINDEXER_EMBEDDING_DIM: '256',
+    ASSETINDEXER_EMBEDDING_BATCH_SIZE: '32',
+    ASSETINDEXER_EMBEDDING_BASE_URL: 'http://127.0.0.1:7650/v1',
+    ASSETINDEXER_EMBEDDING_API_KEY: apiKey,
+  };
+  const childEnv = catalogEnvironment({
+    token: 'catalog-session-token',
+    storage: '/tmp/catalog-omlx',
+    origin: 'http://127.0.0.1:8765',
+    env: inherited,
+  });
+  assert.equal(childEnv.ASSETINDEXER_EMBEDDING_BACKEND, 'omlx');
+  assert.equal(childEnv.ASSETINDEXER_EMBEDDING_MODEL, 'embeddinggemma-2-mxfp8');
+  assert.equal(childEnv.ASSETINDEXER_EMBEDDING_DIM, '256');
+  assert.equal(childEnv.ASSETINDEXER_EMBEDDING_BATCH_SIZE, '32');
+  assert.equal(childEnv.ASSETINDEXER_EMBEDDING_BASE_URL, inherited.ASSETINDEXER_EMBEDDING_BASE_URL);
+  assert.equal(childEnv.ASSETINDEXER_EMBEDDING_API_KEY, apiKey);
+  assert.equal(childEnv.ASSETINDEXER_STORAGE_ROOT.includes(apiKey), false);
+  assert.equal(childEnv.ASSETINDEXER_EMBEDDING_BASE_URL.includes(apiKey), false);
+  assert.equal(inherited.ASSETINDEXER_EMBEDDING_BACKEND, ' OMLX ');
 });
 
 test('a recovered poll clears a transient poll error without hiding action errors', async () => {

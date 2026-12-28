@@ -88,6 +88,11 @@ class Settings:
 
     def __post_init__(self) -> None:
         backend = self.embedding_backend.strip().lower()
+        if backend not in {"gemma", "sentence-transformers", "omlx", "hash", "hashed"}:
+            raise ValueError(
+                "ASSETINDEXER_EMBEDDING_BACKEND must be gemma, omlx, or hash "
+                f"(got {self.embedding_backend!r})."
+            )
         object.__setattr__(self, "embedding_backend", backend)
         if not self.embedding_model:
             default_model = DEFAULT_OMLX_MODEL if backend == "omlx" else DEFAULT_EMBEDDING_MODEL
@@ -112,8 +117,6 @@ class Settings:
             canonical = "hash"
         elif backend == "omlx":
             canonical = "omlx"
-        else:
-            return base
         identity = f"{canonical}\x00{self.embedding_model}\x00{self.embedding_dim}".encode("utf-8")
         digest = hashlib.sha256(identity).hexdigest()[:12]
         suffix = base.suffix or ".db"

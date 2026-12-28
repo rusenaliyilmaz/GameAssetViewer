@@ -60,6 +60,10 @@ class ConfigTests(unittest.TestCase):
         )
         self.assertEqual(explicit.embedding_model, "google/embeddinggemma-2")
 
+    def test_unknown_embedding_backend_fails_before_catalog_reuse(self):
+        with self.assertRaisesRegex(ValueError, "gemma, omlx, or hash"):
+            Settings(storage_root=Path("/tmp"), embedding_backend="omlx2")
+
     def test_omlx_and_custom_embedding_identities_use_separate_sqlite_files(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
