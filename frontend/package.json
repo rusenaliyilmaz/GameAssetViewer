@@ -15,7 +15,7 @@
     "test:library": "electron tools/library-smoke.cjs",
     "start": "electron .",
     "pack": "npm run prepare:runtime && electron-builder --dir --mac --arm64",
-    "dist": "npm run prepare:runtime && electron-builder --mac --arm64",
+    "dist": "npm run prepare:runtime && electron-builder --mac --arm64 && node scripts/verify-artifact.mjs",
     "test:storage": "electron tools/storage-smoke.cjs"
   },
   "engines": {
