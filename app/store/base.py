@@ -63,7 +63,7 @@ class AssetStore(ABC):
         """Recompute every stored embedding with ``embed(canonical_text)``."""
         raise NotImplementedError
 
-    def update_preview_content_type(self, asset_id: str, content_type: str) -> None:
+    def update_preview_content_type(self, asset_id: str, content_type: str, *, commit: bool = True) -> None:
         """Backfill a preview MIME value without recomputing the asset embedding."""
         raise NotImplementedError
 

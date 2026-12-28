@@ -77,6 +77,128 @@ test('web and demo rendering can start without the desktop bridge', () => {
   assert.equal(initLibraryFolders(), undefined);
 });
 
+test('a recovered poll clears a transient poll error without hiding action errors', async () => {
+  const elements = [];
+  class FakeElement {
+    constructor(tag) {
+      this.tag = tag;
+      this.className = '';
+      this.textContent = '';
+      this.hidden = false;
+      this.dataset = {};
+      this.listeners = new Map();
+      this.children = [];
+      this.open = false;
+      elements.push(this);
+    }
+    append(...children) {
+      this.children.push(...children);
+    }
+    setAttribute(name, value) {
+      this[name] = String(value);
+    }
+    addEventListener(name, listener) {
+      this.listeners.set(name, [...(this.listeners.get(name) ?? []), listener]);
+    }
+    dispatch(name, event = {}) {
+      for (const listener of this.listeners.get(name) ?? []) listener(event);
+    }
+    focus() {
+      document.activeElement = this;
+    }
+    showModal() {
+      this.open = true;
+    }
+    close() {
+      this.open = false;
+      this.dispatch('close');
+    }
+    querySelector() {
+      return null;
+    }
+    contains() {
+      return false;
+    }
+    remove() {
+      this.removed = true;
+    }
+  }
+  const controls = new FakeElement('controls');
+  const document = {
+    activeElement: null,
+    body: new FakeElement('body'),
+    createElement: (tag) => new FakeElement(tag),
+    querySelector: (selector) => (selector === '.header-controls' ? controls : null),
+  };
+  const timers = new Map();
+  let timerId = 0;
+  let listCalls = 0;
+  const api = {
+    list: async () => {
+      listCalls += 1;
+      if (listCalls === 1) throw new Error('Temporary poll outage');
+      return [];
+    },
+    add: async () => {
+      throw new Error('Folder picker failed');
+    },
+    reconnect: async () => true,
+    rescan: async () => true,
+    remove: async () => true,
+  };
+  const previous = {
+    window: globalThis.window,
+    document: globalThis.document,
+    setTimeout: globalThis.setTimeout,
+    clearTimeout: globalThis.clearTimeout,
+  };
+  globalThis.window = { libraryFolders: api, confirm: () => true };
+  globalThis.document = document;
+  globalThis.setTimeout = (callback) => {
+    timerId += 1;
+    timers.set(timerId, callback);
+    return timerId;
+  };
+  globalThis.clearTimeout = (id) => timers.delete(id);
+  const flush = () => new Promise((resolve) => setImmediate(resolve));
+  let cleanup;
+  try {
+    cleanup = initLibraryFolders();
+    await flush();
+
+    const error = elements.find((element) => element.className === 'library-error');
+    const trigger = elements.find((element) => element.id === 'library-folders-trigger');
+    const add = elements.find((element) => element.className === 'button library-add');
+    assert.equal(error.hidden, false);
+    assert.equal(error.textContent, 'Temporary poll outage');
+
+    trigger.dispatch('click');
+    await flush();
+    assert.equal(listCalls, 2);
+    assert.equal(error.hidden, true);
+    assert.equal(error.textContent, '');
+
+    add.dispatch('click');
+    await flush();
+    assert.equal(error.hidden, false);
+    assert.equal(error.textContent, 'Folder picker failed');
+
+    const callback = [...timers.values()].at(-1);
+    timers.clear();
+    callback();
+    await flush();
+    assert.equal(listCalls, 3);
+    assert.equal(error.hidden, false);
+    assert.equal(error.textContent, 'Folder picker failed');
+  } finally {
+    cleanup?.();
+    globalThis.window = previous.window;
+    globalThis.document = previous.document;
+    globalThis.setTimeout = previous.setTimeout;
+    globalThis.clearTimeout = previous.clearTimeout;
+  }
+});
+
 test('only the trusted main frame may initiate folder operations', () => {
   const ctx = setup();
   const list = ctx.handlers.get('library:list');

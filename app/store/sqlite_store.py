@@ -293,14 +293,15 @@ class SqliteAssetStore(AssetStore):
                 raise
         return len(rows)
 
-    def update_preview_content_type(self, asset_id: str, content_type: str) -> None:
+    def update_preview_content_type(self, asset_id: str, content_type: str, *, commit: bool = True) -> None:
         with self._lock:
             try:
                 self._conn.execute(
                     "UPDATE assets SET preview_content_type=?, updated_at=? WHERE id=?",
                     (content_type, _utcnow(), asset_id),
                 )
-                self._conn.commit()
+                if commit:
+                    self._conn.commit()
             except Exception:
                 self._conn.rollback()
                 raise

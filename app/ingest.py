@@ -173,6 +173,15 @@ def classify_type(path: Path, root: Path, sidecar_type: str | None) -> str:
     return default
 
 
+def sidecar_candidates(path: Path) -> tuple[Path, ...]:
+    """Return sidecar lookup paths in their documented precedence order."""
+    return (
+        path.with_name(path.name + ".meta.json"),
+        path.with_name(path.name + ".json"),
+        path.with_suffix(".json"),
+    )
+
+
 def load_sidecar(path: Path, root: Path | None = None) -> tuple[dict, str | None]:
     """Load sidecar JSON metadata next to the asset file.
 
@@ -181,12 +190,7 @@ def load_sidecar(path: Path, root: Path | None = None) -> tuple[dict, str | None
     ``orb.json``). Returns (metadata dict, warning or None); invalid or
     missing sidecars never block ingestion.
     """
-    candidates = (
-        path.with_name(path.name + ".meta.json"),
-        path.with_name(path.name + ".json"),
-        path.with_suffix(".json"),
-    )
-    for candidate in candidates:
+    for candidate in sidecar_candidates(path):
         if root is not None:
             try:
                 candidate = _resolve_inside_root(candidate, root)
