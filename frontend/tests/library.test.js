@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
+import { PassThrough } from 'node:stream';
 import test from 'node:test';
 import { requestModelThumbnail } from '../src/model-thumbnails.js';
-import { configuredEmbeddingBackend, DEFAULT_EMBEDDING_BACKEND } from '../electron/backend.js';
+import {
+  catalogEnvironment,
+  configuredEmbeddingBackend,
+  configuredEmbeddingCatalog,
+  DEFAULT_EMBEDDING_BACKEND,
+  startCatalog,
+} from '../electron/backend.js';
 import { installLibrary } from '../electron/library.js';
 import { initLibraryFolders } from '../src/library-folders.js';
 import { cardHtml, previewHtml } from '../src/preview.js';
@@ -83,6 +90,94 @@ test('desktop catalog defaults to local Gemma and accepts an explicit backend ov
   assert.equal(configuredEmbeddingBackend({}), 'gemma');
   assert.equal(configuredEmbeddingBackend({ ASSETINDEXER_EMBEDDING_BACKEND: 'hash' }), 'hash');
   assert.equal(configuredEmbeddingBackend({ ASSETINDEXER_EMBEDDING_BACKEND: ' GEMMA ' }), 'gemma');
+  assert.equal(configuredEmbeddingBackend({ ASSETINDEXER_EMBEDDING_BACKEND: ' OMLX ' }), 'omlx');
+  assert.equal(configuredEmbeddingCatalog({}), 'catalog-gemma');
+  assert.equal(configuredEmbeddingCatalog({ ASSETINDEXER_EMBEDDING_BACKEND: 'omlx' }), 'catalog-omlx');
+});
+
+test('desktop catalog forwards oMLX settings only through the child environment', () => {
+  const apiKey = 'test-omlx-secret';
+  const inherited = {
+    PATH: '/usr/bin',
+    ASSETINDEXER_EMBEDDING_BACKEND: ' OMLX ',
+    ASSETINDEXER_EMBEDDING_MODEL: 'embeddinggemma-2-mxfp8',
+    ASSETINDEXER_EMBEDDING_DIM: '256',
+    ASSETINDEXER_EMBEDDING_BATCH_SIZE: '32',
+    ASSETINDEXER_EMBEDDING_BASE_URL: 'http://127.0.0.1:7650/v1',
+    ASSETINDEXER_EMBEDDING_API_KEY: apiKey,
+  };
+  const childEnv = catalogEnvironment({
+    token: 'catalog-session-token',
+    storage: '/tmp/catalog-omlx',
+    origin: 'http://127.0.0.1:8765',
+    env: inherited,
+  });
+  assert.equal(childEnv.ASSETINDEXER_EMBEDDING_BACKEND, 'omlx');
+  assert.equal(childEnv.ASSETINDEXER_EMBEDDING_MODEL, 'embeddinggemma-2-mxfp8');
+  assert.equal(childEnv.ASSETINDEXER_EMBEDDING_DIM, '256');
+  assert.equal(childEnv.ASSETINDEXER_EMBEDDING_BATCH_SIZE, '32');
+  assert.equal(childEnv.ASSETINDEXER_EMBEDDING_BASE_URL, inherited.ASSETINDEXER_EMBEDDING_BASE_URL);
+  assert.equal(childEnv.ASSETINDEXER_EMBEDDING_API_KEY, apiKey);
+  assert.equal(childEnv.ASSETINDEXER_STORAGE_ROOT.includes(apiKey), false);
+  assert.equal(childEnv.ASSETINDEXER_EMBEDDING_BASE_URL.includes(apiKey), false);
+  assert.equal(inherited.ASSETINDEXER_EMBEDDING_BACKEND, ' OMLX ');
+});
+
+test('startCatalog keeps the oMLX key out of argv, URLs and logs', async () => {
+  const apiKey = 'start-catalog-secret';
+  const stdout = new PassThrough();
+  const stdin = new PassThrough();
+  const child = {
+    stdin,
+    stdout,
+    exitCode: null,
+    once() {},
+    on() {},
+  };
+  let captured;
+  const seenUrls = [];
+  const logged = [];
+  const original = { log: console.log, warn: console.warn, error: console.error };
+  for (const method of Object.keys(original)) {
+    console[method] = (...args) => logged.push(args);
+  }
+  try {
+    const catalog = await startCatalog({
+      root: '/tmp/asset-workspace',
+      storage: '/tmp/catalog-omlx',
+      origin: 'http://127.0.0.1:8765',
+      env: {
+        PATH: '/usr/bin',
+        ASSETINDEXER_PYTHON: '/tmp/test-python',
+        ASSETINDEXER_EMBEDDING_BACKEND: 'omlx',
+        ASSETINDEXER_EMBEDDING_BASE_URL: 'http://127.0.0.1:7650/v1',
+        ASSETINDEXER_EMBEDDING_API_KEY: apiKey,
+      },
+      spawnProcess(command, args, options) {
+        captured = { command, args, options };
+        queueMicrotask(() => stdout.write('LIBRARY_PORT=45678\n'));
+        return child;
+      },
+      fetchImpl: async (url) => {
+        seenUrls.push(String(url));
+        return { ok: true };
+      },
+    });
+    assert.equal(catalog.endpoint, 'http://127.0.0.1:45678');
+  } finally {
+    Object.assign(console, original);
+    stdout.end();
+    stdin.end();
+  }
+  assert.equal(captured.command, '/tmp/test-python');
+  assert.deepEqual(captured.args, ['-m', 'app.desktop']);
+  assert.equal(captured.options.env.ASSETINDEXER_EMBEDDING_BACKEND, 'omlx');
+  assert.equal(captured.options.env.ASSETINDEXER_EMBEDDING_API_KEY, apiKey);
+  assert.equal(JSON.stringify(captured.args).includes(apiKey), false);
+  assert.equal(captured.options.cwd.includes(apiKey), false);
+  assert.equal(seenUrls.length, 1);
+  assert.equal(seenUrls.some((url) => url.includes(apiKey)), false);
+  assert.equal(JSON.stringify(logged).includes(apiKey), false);
 });
 
 test('a recovered poll clears a transient poll error without hiding action errors', async () => {

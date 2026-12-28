@@ -1,3 +1,4 @@
+import json
 import os
 import tempfile
 import threading
@@ -12,6 +13,31 @@ from app.search import SearchFilters
 from app.store.sqlite_store import SqliteAssetStore, decode_vector
 from tests.helpers import make_png
 from tests.test_api import API_AVAILABLE
+
+
+class _OMLXResponse:
+    def __init__(self, body):
+        self.body = json.dumps(body).encode("utf-8")
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return False
+
+    def read(self):
+        return self.body
+
+
+def _omlx_urlopen(batches, dim=256):
+    def open_request(request, timeout):
+        payload = json.loads(request.data)
+        batches.append(payload["input"])
+        return _OMLXResponse({"data": [
+            {"index": index, "embedding": [1.0] + [0.0] * (dim - 1)}
+            for index in range(len(payload["input"]))
+        ]})
+    return open_request
 
 
 class LibraryTests(unittest.TestCase):
@@ -153,6 +179,97 @@ class LibraryTests(unittest.TestCase):
         self.assertEqual(result["status"], "error")
         self.assertEqual(result["errors"], 1)
         self.assertEqual(embed.call_count, 1)
+
+    def test_omlx_catalog_reuses_vectors_after_restart_and_only_embeds_changes(self):
+        source = self.base / "oMLX Source"
+        source.mkdir()
+        for index in range(3):
+            (source / f"asset_{index}.obj").write_text(f"v {index} 0 0", encoding="utf-8")
+        settings = Settings(
+            storage_root=self.base / "omlx-catalog",
+            embedding_backend="omlx",
+            embedding_batch_size=2,
+            library_token="local-test",
+            cors_origins=("http://127.0.0.1:8765",),
+        )
+        store = SqliteAssetStore(settings)
+        store.init_schema()
+        library = Library(store)
+        batches = []
+        try:
+            key = library.add(source)
+            with patch(
+                "app.embeddings.urllib.request.urlopen",
+                side_effect=_omlx_urlopen(batches),
+            ):
+                result = library.scan(key)
+            self.assertEqual(result["status"], "online", result)
+            self.assertEqual(result["errors"], 0)
+            self.assertEqual([len(batch) for batch in batches], [2, 1])
+            self.assertTrue(all(
+                item.startswith("title: none | text: ")
+                for batch in batches
+                for item in batch
+            ))
+        finally:
+            library.close()
+            store.close()
+
+        reopened_store = SqliteAssetStore(settings)
+        reopened_store.init_schema()
+        reopened_library = Library(reopened_store)
+        try:
+            with patch(
+                "app.embeddings.urllib.request.urlopen",
+                side_effect=AssertionError("unchanged restart recomputed embeddings"),
+            ):
+                result = reopened_library.scan(key)
+            self.assertEqual(result["status"], "online", result)
+            self.assertEqual(result["processed"], 3)
+            self.assertEqual(reopened_store.query(SearchFilters())[1], 3)
+
+            changed_batches = []
+            changed = source / "asset_1.obj"
+            changed.write_text("v 9 9 9", encoding="utf-8")
+            with patch(
+                "app.embeddings.urllib.request.urlopen",
+                side_effect=_omlx_urlopen(changed_batches),
+            ):
+                result = reopened_library.scan(key)
+            self.assertEqual(result["status"], "online", result)
+            self.assertEqual([len(batch) for batch in changed_batches], [1])
+            self.assertIn("asset_1", changed_batches[0][0])
+            self.assertEqual(reopened_store.query(SearchFilters())[1], 3)
+        finally:
+            reopened_library.close()
+            reopened_store.close()
+
+    def test_omlx_malformed_response_does_not_persist_partial_assets(self):
+        settings = Settings(
+            storage_root=self.base / "broken-omlx-catalog",
+            embedding_backend="omlx",
+            embedding_batch_size=2,
+            library_token="local-test",
+            cors_origins=("http://127.0.0.1:8765",),
+        )
+        store = SqliteAssetStore(settings)
+        store.init_schema()
+        library = Library(store)
+        try:
+            (self.source / "extra.obj").write_text("v 2 0 0", encoding="utf-8")
+            key = library.add(self.source)
+            response = _OMLXResponse({"data": [
+                {"index": 0, "embedding": [1.0, 0.0]},
+                {"index": 1, "embedding": [1.0] + [0.0] * 255},
+            ]})
+            with patch("app.embeddings.urllib.request.urlopen", return_value=response):
+                result = library.scan(key)
+            self.assertEqual(result["status"], "error")
+            self.assertEqual(result["errors"], 1)
+            self.assertEqual(store.query(SearchFilters())[1], 0)
+        finally:
+            library.close()
+            store.close()
 
     def test_duplicate_roots_locations_and_copy_promotion(self):
         with self.assertRaises(ValueError):

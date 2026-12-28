@@ -10,20 +10,35 @@ export function configuredEmbeddingBackend(env = process.env) {
   return typeof value === 'string' && value.trim() ? value.trim().toLowerCase() : DEFAULT_EMBEDDING_BACKEND;
 }
 
+export function configuredEmbeddingCatalog(env = process.env) {
+  return 'catalog-' + configuredEmbeddingBackend(env);
+}
+
+export function catalogEnvironment({ token, storage, origin, env = process.env }) {
+  return {
+    ...env,
+    ASSETINDEXER_LIBRARY_TOKEN: token,
+    ASSETINDEXER_STORAGE_ROOT: storage,
+    ASSETINDEXER_BACKEND: 'sqlite',
+    ASSETINDEXER_EMBEDDING_BACKEND: configuredEmbeddingBackend(env),
+    ASSETINDEXER_CORS_ORIGINS: origin,
+  };
+}
+
 // The server binds its own ephemeral port. No token in command lines or URLs.
-export async function startCatalog({ root, storage, origin }) {
+export async function startCatalog({
+  root,
+  storage,
+  origin,
+  spawnProcess = spawn,
+  fetchImpl = fetch,
+  env = process.env,
+}) {
   const token = randomBytes(32).toString('hex');
-  const child = spawn(process.env.ASSETINDEXER_PYTHON || 'python3', ['-m', 'app.desktop'], {
+  const child = spawnProcess(env.ASSETINDEXER_PYTHON || 'python3', ['-m', 'app.desktop'], {
     cwd: root,
     stdio: ['pipe', 'pipe', 'inherit'],
-    env: {
-      ...process.env,
-      ASSETINDEXER_LIBRARY_TOKEN: token,
-      ASSETINDEXER_STORAGE_ROOT: storage,
-      ASSETINDEXER_BACKEND: 'sqlite',
-      ASSETINDEXER_EMBEDDING_BACKEND: configuredEmbeddingBackend(),
-      ASSETINDEXER_CORS_ORIGINS: origin,
-    },
+    env: catalogEnvironment({ token, storage, origin, env }),
   });
   const close = () => child.stdin.end();
   child.stdin.on('error', () => {}); // Backend may have exited before Electron.
@@ -48,7 +63,7 @@ export async function startCatalog({ root, storage, origin }) {
     for (let i = 0; i < 120; i++) {
       if (child.exitCode !== null) break;
       try {
-        const response = await fetch(endpoint + '/api/health', {
+        const response = await fetchImpl(endpoint + '/api/health', {
           headers: { 'X-Library-Token': token },
           redirect: 'error',
           signal: AbortSignal.timeout(1000),
