@@ -3,6 +3,14 @@ import path from 'node:path';
 
 export const STORAGE_SETTINGS_FILE = 'library-settings.json';
 
+export function ensureStorageDirectory(directory, { create = true, fsImpl = fs } = {}) {
+  if (create) fsImpl.mkdirSync(directory, { recursive: true });
+  if (!fsImpl.statSync(directory).isDirectory()) {
+    throw new Error('The selected index path is not a directory.');
+  }
+  fsImpl.accessSync(directory, fs.constants.R_OK | fs.constants.W_OK);
+}
+
 export function defaultCatalogDirectory(userData, backend) {
   return path.join(userData, 'catalog-' + backend);
 }

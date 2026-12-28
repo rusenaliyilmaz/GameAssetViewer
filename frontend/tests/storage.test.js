@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import {
   catalogHasActiveScans,
   defaultCatalogDirectory,
+  ensureStorageDirectory,
   readStorageSetting,
   resolveCatalogStorage,
   STORAGE_SETTINGS_FILE,
@@ -79,4 +80,13 @@ test('main-process storage guard detects active scans and rejects failed checks'
     }),
     /Could not verify active scans/,
   );
+});
+
+test('an unavailable saved index folder is not silently recreated', (t) => {
+  const root = temporaryDirectory(t);
+  const missing = path.join(root, 'unplugged-index-drive');
+  assert.throws(() => ensureStorageDirectory(missing, { create: false }), /ENOENT/);
+  assert.equal(existsSync(missing), false);
+  ensureStorageDirectory(missing);
+  assert.equal(existsSync(missing), true);
 });

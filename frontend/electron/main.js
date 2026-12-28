@@ -19,9 +19,13 @@
 import { app, BrowserWindow, shell, ipcMain, dialog } from 'electron';
 import { configuredEmbeddingBackend, startCatalog } from './backend.js';
 import { installLibrary } from './library.js';
-import fs from 'node:fs';
 import path from 'node:path';
-import { catalogHasActiveScans, resolveCatalogStorage, writeStorageSetting } from './storage.js';
+import {
+  catalogHasActiveScans,
+  ensureStorageDirectory,
+  resolveCatalogStorage,
+  writeStorageSetting,
+} from './storage.js';
 import { fileURLToPath } from 'node:url';
 import { buildRendererUrl, resolveElectronConfig } from './config.js';
 import { startStaticServer } from './static-server.js';
@@ -34,11 +38,6 @@ let catalog = null;
 let catalogStorage = null;
 let staticServer = null;
 let staticServerPromise = null;
-
-function ensureStorageDirectory(directory) {
-  fs.mkdirSync(directory, { recursive: true });
-  fs.accessSync(directory, fs.constants.R_OK | fs.constants.W_OK);
-}
 
 function persistStorageChoice(directory, defaultPath) {
   const custom = path.resolve(directory) !== path.resolve(defaultPath);
@@ -62,7 +61,7 @@ async function prepareCatalogStorage() {
     backend: configuredEmbeddingBackend(),
   });
   try {
-    ensureStorageDirectory(plan.path);
+    ensureStorageDirectory(plan.path, { create: !plan.custom && !plan.locked });
     return plan;
   } catch (error) {
     if (plan.locked) {
@@ -111,6 +110,9 @@ async function changeCatalogStorage(directory) {
   }
   const next = path.resolve(directory);
   if (next === catalogStorage.path) return { restarting: false, path: next };
+  if (catalog && await catalogHasActiveScans(catalog)) {
+    throw new Error('Wait for active scans to finish before changing the index folder.');
+  }
   ensureStorageDirectory(next);
   if (catalog && await catalogHasActiveScans(catalog)) {
     throw new Error('Wait for active scans to finish before changing the index folder.');
