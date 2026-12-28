@@ -14,9 +14,11 @@ import { installLibrary } from '../electron/library.js';
 import { initLibraryFolders } from '../src/library-folders.js';
 import { cardHtml, previewHtml } from '../src/preview.js';
 
-function setup() {
+function setup({ storageInfo = null, changeStorage = null } = {}) {
   const handlers = new Map();
-  let cleanup, hook, revealed, selection, result;
+  let cleanup, hook, revealed, selection, result, messageResponse = 1;
+  const messages = [];
+  const changedStorage = [];
   const requests = [];
   const origin = 'http://127.0.0.1:8765';
   const endpoint = 'http://127.0.0.1:41129';
@@ -38,7 +40,13 @@ function setup() {
       handle: (key, fn) => handlers.set(key, fn),
       removeHandler: (key) => handlers.delete(key),
     },
-    dialog: { showOpenDialog: async () => selection },
+    dialog: {
+      showOpenDialog: async () => selection,
+      showMessageBox: async (_window, options) => {
+        messages.push(options);
+        return { response: messageResponse };
+      },
+    },
     shell: {
       showItemInFolder: (path) => {
         revealed = path;
@@ -53,6 +61,11 @@ function setup() {
     origin,
     endpoint,
     token: 'test-only',
+    storageInfo,
+    changeStorage: async (path) => {
+      changedStorage.push(path);
+      return changeStorage ? changeStorage(path) : { restarting: true, path };
+    },
     request: async (url, options) => {
       requests.push({ url, options });
       return Response.json(result ?? {});
@@ -63,8 +76,13 @@ function setup() {
     event,
     requests,
     endpoint,
+    messages,
+    changedStorage,
     select(value) {
       selection = value;
+    },
+    setMessageResponse(value) {
+      messageResponse = value;
     },
     respond(value) {
       result = value;
@@ -241,6 +259,7 @@ test('a recovered poll clears a transient poll error without hiding action error
   const timers = new Map();
   let timerId = 0;
   let listCalls = 0;
+  let storageChoices = 0;
   const api = {
     list: async () => {
       listCalls += 1;
@@ -264,6 +283,16 @@ test('a recovered poll clears a transient poll error without hiding action error
     reconnect: async () => true,
     rescan: async () => true,
     remove: async () => true,
+    storage: async () => ({
+      path: '/Volumes/Fast/AssetIndexer Index',
+      custom: true,
+      locked: false,
+      defaultPath: '/tmp/default-index',
+    }),
+    chooseStorage: async () => {
+      storageChoices += 1;
+      return { restarting: true, path: '/Volumes/New/AssetIndexer Index' };
+    },
   };
   const previous = {
     window: globalThis.window,
@@ -296,6 +325,15 @@ test('a recovered poll clears a transient poll error without hiding action error
     assert.equal(listCalls, 2);
     assert.equal(error.hidden, true);
     assert.equal(error.textContent, '');
+    const storagePath = elements.find((element) => element.className === 'library-storage__path');
+    const chooseStorage = elements.find((element) => element.className.includes('library-storage__button'));
+    assert.equal(storagePath.textContent, '/Volumes/Fast/AssetIndexer Index');
+    assert.equal(chooseStorage.disabled, false);
+    chooseStorage.dispatch('click');
+    await flush();
+    assert.equal(storageChoices, 1);
+    assert.equal(chooseStorage.disabled, true);
+    assert.equal(chooseStorage.textContent, 'Restarting…');
     const rescan = elements.find(
       (element) => element.className === 'button button-secondary library-action',
     );
@@ -358,6 +396,44 @@ test('main process chooses the path and uses IDs for subsequent actions', async 
     ctx.requests.map((r) => r.options.method),
     ['POST', 'GET', 'POST', 'DELETE'],
   );
+});
+
+test('main process selects and persists a custom index folder through a restart', async () => {
+  const storageInfo = {
+    path: '/tmp/AssetIndexer/Default Index',
+    custom: false,
+    locked: false,
+    defaultPath: '/tmp/AssetIndexer/Default Index',
+  };
+  const ctx = setup({ storageInfo });
+  assert.deepEqual(await ctx.invoke('storage'), storageInfo);
+  ctx.respond([{ id: 'folder-1', status: 'online' }]);
+  ctx.select({ canceled: false, filePaths: ['/Volumes/Fast/AssetIndexer Index'] });
+  assert.deepEqual(await ctx.invoke('chooseStorage'), {
+    restarting: true,
+    path: '/Volumes/Fast/AssetIndexer Index',
+  });
+  assert.deepEqual(ctx.changedStorage, ['/Volumes/Fast/AssetIndexer Index']);
+  assert.equal(storageInfo.path, '/Volumes/Fast/AssetIndexer Index');
+  assert.equal(storageInfo.custom, true);
+  assert.match(ctx.messages[0].detail, /existing catalog stays/i);
+  assert.deepEqual(await ctx.invoke('storage'), storageInfo);
+});
+
+test('index folder cannot change while scans run or when the environment locks it', async () => {
+  const storageInfo = {
+    path: '/tmp/default-index',
+    custom: false,
+    locked: false,
+    defaultPath: '/tmp/default-index',
+  };
+  const ctx = setup({ storageInfo });
+  ctx.select({ canceled: false, filePaths: ['/tmp/other-index'] });
+  ctx.respond([{ id: 'folder-1', status: 'scanning' }]);
+  await assert.rejects(ctx.invoke('chooseStorage'), /Wait for active scans/);
+  assert.deepEqual(ctx.changedStorage, []);
+  storageInfo.locked = true;
+  await assert.rejects(ctx.invoke('chooseStorage'), /ASSETINDEXER_STORAGE_ROOT/);
 });
 
 test('backend token is attached only to requests by the catalog window to its endpoint', () => {

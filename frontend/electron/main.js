@@ -17,9 +17,16 @@
 //  * ASSETINDEXER_PORT     -- pin the loopback port (default: 8765; 0 = ephemeral)
 
 import { app, BrowserWindow, shell, ipcMain, dialog } from 'electron';
-import { configuredEmbeddingCatalog, packagedRuntimePython, startCatalog } from './backend.js';
+import { configuredEmbeddingBackend, packagedRuntimePython, startCatalog } from './backend.js';
 import { installLibrary } from './library.js';
 import path from 'node:path';
+import {
+  catalogHasActiveScans,
+  ensureCatalogStorageDirectory,
+  ensureStorageDirectory,
+  resolveCatalogStorage,
+  writeStorageSetting,
+} from './storage.js';
 import { fileURLToPath } from 'node:url';
 import { buildRendererUrl, resolveElectronConfig } from './config.js';
 import { startStaticServer } from './static-server.js';
@@ -29,8 +36,94 @@ const APP_ROOT = path.resolve(__dirname, '..');
 
 let mainWindow = null;
 let catalog = null;
+let catalogStorage = null;
 let staticServer = null;
 let staticServerPromise = null;
+
+function persistStorageChoice(directory, defaultPath) {
+  const custom = path.resolve(directory) !== path.resolve(defaultPath);
+  writeStorageSetting(app.getPath('userData'), custom ? directory : null);
+  return { ...catalogStorage, path: path.resolve(directory), custom };
+}
+
+async function stopCatalogServices() {
+  const runningCatalog = catalog;
+  catalog = null;
+  if (runningCatalog) await runningCatalog.close();
+  const server = staticServer;
+  staticServer = null;
+  if (server?.close) await server.close();
+}
+
+async function prepareCatalogStorage() {
+  const plan = resolveCatalogStorage({
+    env: process.env,
+    userData: app.getPath('userData'),
+    backend: configuredEmbeddingBackend(),
+  });
+  try {
+    ensureCatalogStorageDirectory(plan);
+    return plan;
+  } catch (error) {
+    if (plan.locked) {
+      throw new Error(`ASSETINDEXER_STORAGE_ROOT is unavailable: ${plan.path}. ${error.message}`);
+    }
+    const choice = await dialog.showMessageBox({
+      type: 'warning',
+      message: 'The selected index folder is unavailable',
+      detail: `${plan.path}\n\nReconnect the drive or choose another folder.`,
+      buttons: ['Choose Folder…', 'Use Default Folder', 'Quit'],
+      defaultId: 0,
+      cancelId: 2,
+      noLink: true,
+    });
+    if (choice.response === 0) {
+      const selection = await dialog.showOpenDialog({
+        title: 'Choose index folder',
+        properties: ['openDirectory', 'createDirectory'],
+        buttonLabel: 'Use This Folder',
+      });
+      if (selection.canceled || !selection.filePaths.length) {
+        app.quit();
+        return null;
+      }
+      const selected = path.resolve(selection.filePaths[0]);
+      ensureStorageDirectory(selected);
+      catalogStorage = { ...plan, path: selected };
+      return persistStorageChoice(selected, plan.defaultPath);
+    }
+    if (choice.response === 1) {
+      ensureStorageDirectory(plan.defaultPath);
+      writeStorageSetting(app.getPath('userData'), null);
+      return { ...plan, path: plan.defaultPath, custom: false };
+    }
+    app.quit();
+    return null;
+  }
+}
+
+async function changeCatalogStorage(directory) {
+  if (!catalogStorage || catalogStorage.locked) {
+    throw new Error('The index folder is controlled by ASSETINDEXER_STORAGE_ROOT.');
+  }
+  if (typeof directory !== 'string' || !path.isAbsolute(directory)) {
+    throw new Error('Choose an absolute index folder.');
+  }
+  const next = path.resolve(directory);
+  if (next === catalogStorage.path) return { restarting: false, path: next };
+  ensureStorageDirectory(next, { create: false });
+  // The native picker returns an existing folder. Check immediately before persistence.
+  if (catalog && await catalogHasActiveScans(catalog)) {
+    throw new Error('Wait for active scans to finish before changing the index folder.');
+  }
+  catalogStorage = persistStorageChoice(next, catalogStorage.defaultPath);
+  await stopCatalogServices();
+  setTimeout(() => {
+    app.relaunch();
+    app.exit(0);
+  }, 250);
+  return { restarting: true, path: next };
+}
 
 async function ensureStaticServer(config) {
   if (staticServer) return staticServer;
@@ -55,13 +148,13 @@ async function createWindow() {
   if (mainWindow) return mainWindow;
   const libraryMode = app.isPackaged || process.argv.includes('--library');
   if (libraryMode && !config.demo) {
+    catalogStorage ??= await prepareCatalogStorage();
+    if (!catalogStorage) return null;
     const python = process.env.ASSETINDEXER_PYTHON ||
       (app.isPackaged ? packagedRuntimePython(process.resourcesPath) : undefined);
     catalog ??= await startCatalog({
       root: path.resolve(APP_ROOT, '..'),
-      storage:
-        process.env.ASSETINDEXER_STORAGE_ROOT ||
-        path.join(app.getPath('userData'), configuredEmbeddingCatalog()),
+      storage: catalogStorage.path,
       origin: new URL(server.url).origin,
       python,
     });
@@ -87,7 +180,16 @@ async function createWindow() {
   });
 
   if (catalog) {
-    installLibrary({ ipcMain, dialog, shell, window: mainWindow, origin: loopbackOrigin, ...catalog });
+    installLibrary({
+      ipcMain,
+      dialog,
+      shell,
+      window: mainWindow,
+      origin: loopbackOrigin,
+      ...catalog,
+      storageInfo: catalogStorage,
+      changeStorage: changeCatalogStorage,
+    });
   }
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     if (/^https?:\/\//i.test(url)) shell.openExternal(url);

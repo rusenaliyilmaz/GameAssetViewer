@@ -7,4 +7,6 @@ contextBridge.exposeInMainWorld('libraryFolders', Object.freeze({
   rescan: (id) => ipcRenderer.invoke('library:rescan', id),
   remove: (id) => ipcRenderer.invoke('library:remove', id),
   reveal: (id) => ipcRenderer.invoke('library:reveal', id),
+  storage: () => ipcRenderer.invoke('library:storage'),
+  chooseStorage: () => ipcRenderer.invoke('library:chooseStorage'),
 }));
