@@ -195,10 +195,15 @@ def _omlx_http_error(status: int, detail: str, *, url: str, model: str, api_key:
             f"oMLX rejected the API key (HTTP {status}) at {url}. "
             "Check ASSETINDEXER_EMBEDDING_API_KEY and retry."
         )
-    if status == 404 or ("model" in lower and ("not found" in lower or "not available" in lower)):
+    if status == 404 and ("model" in lower and ("not found" in lower or "not available" in lower)):
         return (
             f"oMLX model {model!r} is unavailable at {url} (HTTP {status}). "
             "Install or select that model in oMLX, or set ASSETINDEXER_EMBEDDING_MODEL." + suffix
+        )
+    if status == 404:
+        return (
+            f"oMLX embeddings endpoint was not found at {url} (HTTP 404). "
+            "Check ASSETINDEXER_EMBEDDING_BASE_URL." + suffix
         )
     if status == 409 and ("failed to load" in lower or "video_processor" in lower):
         return (
@@ -236,9 +241,11 @@ def _normalize_embedding(raw: Any, dim: int) -> list[float]:
         if not math.isfinite(number):
             raise ValueError("oMLX returned a non-finite embedding value")
         values.append(number)
-    norm = math.sqrt(math.fsum(value * value for value in values))
-    if norm == 0:
+    if all(value == 0.0 for value in values):
         return [0.0] * dim
+    norm = math.hypot(*values)
+    if not math.isfinite(norm) or norm == 0:
+        raise ValueError("oMLX returned an embedding with an invalid norm")
     return [value / norm for value in values]
 
 
@@ -338,7 +345,7 @@ def embed_text(
     dim: int = DEFAULT_DIM,
     *,
     backend: str = "hash",
-    model: str = DEFAULT_MODEL,
+    model: str | None = None,
     prompt_name: str | None = None,
     base_url: str = DEFAULT_OMLX_BASE_URL,
     api_key: str = "",
@@ -353,10 +360,11 @@ def embed_text(
     if backend in {"hash", "hashed"}:
         return _hash_embed_text(text, dim)
     if backend in {"gemma", "sentence-transformers"}:
-        return _gemma_embed_text(text, dim, model, prompt_name)
+        return _gemma_embed_text(text, dim, model or DEFAULT_MODEL, prompt_name)
     if backend == "omlx":
         return _omlx_embed_texts(
-            [text], dim, model, prompt_name, 1, base_url, api_key, timeout_seconds
+            [text], dim, model or DEFAULT_OMLX_MODEL, prompt_name, 1,
+            base_url, api_key, timeout_seconds
         )[0]
     raise ValueError(f"unknown embedding backend: {backend!r}")
 

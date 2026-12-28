@@ -6,6 +6,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from app.config import Settings, get_settings
+from app.store.sqlite_store import SqliteAssetStore
 
 
 class ConfigTests(unittest.TestCase):
@@ -53,6 +54,11 @@ class ConfigTests(unittest.TestCase):
         settings = Settings(embedding_backend=" OMLX ")
         self.assertEqual(settings.embedding_backend, "omlx")
         self.assertEqual(settings.embedding_model, "embeddinggemma-2-mxfp8")
+        explicit = Settings(
+            embedding_backend="omlx",
+            embedding_model="google/embeddinggemma-2",
+        )
+        self.assertEqual(explicit.embedding_model, "google/embeddinggemma-2")
 
     def test_omlx_and_custom_embedding_identities_use_separate_sqlite_files(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -65,6 +71,8 @@ class ConfigTests(unittest.TestCase):
                 embedding_backend="omlx",
                 embedding_dim=512,
             )
+            hash_64 = Settings(storage_root=root, embedding_backend="hash", embedding_dim=64)
+            hash_128 = Settings(storage_root=root, embedding_backend="hash", embedding_dim=128)
             explicit_path = Settings(
                 sqlite_path=root / "custom.db",
                 embedding_backend="omlx",
@@ -72,7 +80,9 @@ class ConfigTests(unittest.TestCase):
                 embedding_dim=256,
             )
             self.assertEqual(gemma.sqlite_file(), root / "assets.db")
-            self.assertEqual(hash_backend.sqlite_file(), root / "assets.db")
+            self.assertNotEqual(hash_backend.sqlite_file(), gemma.sqlite_file())
+            self.assertIn("-hash-", hash_backend.sqlite_file().name)
+            self.assertNotEqual(hash_64.sqlite_file(), hash_128.sqlite_file())
             self.assertEqual(omlx_256.sqlite_file().parent, root)
             self.assertIn("-omlx-", omlx_256.sqlite_file().name)
             self.assertNotEqual(omlx_256.sqlite_file(), omlx_512.sqlite_file())
@@ -84,6 +94,26 @@ class ConfigTests(unittest.TestCase):
             ).sqlite_file())
             self.assertNotEqual(explicit_path.sqlite_file(), root / "custom.db")
             self.assertEqual(explicit_path.sqlite_file().suffix, ".db")
+
+    def test_store_initialization_uses_distinct_files_for_vector_identities(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            settings = [
+                Settings(storage_root=root, embedding_backend="gemma"),
+                Settings(storage_root=root, embedding_backend="hash", embedding_dim=64),
+                Settings(storage_root=root, embedding_backend="hash", embedding_dim=128),
+                Settings(storage_root=root, embedding_backend="omlx"),
+                Settings(storage_root=root, embedding_backend="omlx", embedding_dim=512),
+            ]
+            paths = set()
+            for config in settings:
+                store = SqliteAssetStore(config)
+                store.init_schema()
+                try:
+                    paths.add(store._conn.execute("PRAGMA database_list").fetchone()[2])
+                finally:
+                    store.close()
+            self.assertEqual(len(paths), len(settings))
 
 
 if __name__ == "__main__":

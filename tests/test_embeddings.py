@@ -173,6 +173,28 @@ class TestEmbeddings(unittest.TestCase):
             vector = embeddings.embed_document("empty", settings)
         self.assertEqual(vector, [0.0] * 256)
 
+    def test_omlx_direct_call_uses_provider_default_model(self):
+        response = _HTTPResponse({"data": [{"index": 0, "embedding": _vector()}]})
+        with patch("app.embeddings.urllib.request.urlopen", return_value=response) as urlopen:
+            embeddings.embed_text(
+                "rock", dim=256, backend="omlx", prompt_name="Document"
+            )
+        payload = json.loads(urlopen.call_args.args[0].data)
+        self.assertEqual(payload["model"], "embeddinggemma-2-mxfp8")
+
+    def test_omlx_extreme_finite_vectors_are_normalized_without_underflow(self):
+        settings = _omlx_settings()
+        for value in (1e308, 1e-300):
+            with self.subTest(value=value):
+                response = _HTTPResponse({"data": [{
+                    "index": 0,
+                    "embedding": [value] + [0.0] * 255,
+                }]})
+                with patch("app.embeddings.urllib.request.urlopen", return_value=response):
+                    vector = embeddings.embed_document("extreme", settings)
+                self.assertEqual(vector[0], 1.0)
+                self.assertTrue(all(component == 0.0 for component in vector[1:]))
+
     def test_omlx_rejects_malformed_batches(self):
         cases = {
             "wrong count": {"data": []},
@@ -234,6 +256,31 @@ class TestEmbeddings(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "0\\.8\\.8") as caught:
                 embeddings.embed_query("rock", settings)
         self.assertIn("embeddinggemma-2-mxfp8", str(caught.exception))
+
+        endpoint_error = urllib.error.HTTPError(
+            settings.embedding_base_url + "/embeddings",
+            404,
+            "Not Found",
+            {},
+            io.BytesIO(b'{"detail":"Not Found"}'),
+        )
+        with patch("app.embeddings.urllib.request.urlopen", side_effect=endpoint_error):
+            with self.assertRaises(RuntimeError) as caught:
+                embeddings.embed_query("rock", settings)
+        self.assertIn("endpoint was not found", str(caught.exception))
+        self.assertIn("ASSETINDEXER_EMBEDDING_BASE_URL", str(caught.exception))
+
+        model_error = urllib.error.HTTPError(
+            settings.embedding_base_url + "/embeddings",
+            404,
+            "Not Found",
+            {},
+            io.BytesIO(b'{"detail":"Model embeddinggemma-2-mxfp8 not found"}'),
+        )
+        with patch("app.embeddings.urllib.request.urlopen", side_effect=model_error):
+            with self.assertRaises(RuntimeError) as caught:
+                embeddings.embed_query("rock", settings)
+        self.assertIn("model 'embeddinggemma-2-mxfp8' is unavailable", str(caught.exception))
 
         with patch(
             "app.embeddings.urllib.request.urlopen",
