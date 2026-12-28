@@ -17,7 +17,7 @@
 //  * ASSETINDEXER_PORT     -- pin the loopback port (default: 8765; 0 = ephemeral)
 
 import { app, BrowserWindow, shell, ipcMain, dialog } from 'electron';
-import { startCatalog } from './backend.js';
+import { configuredEmbeddingBackend, startCatalog } from './backend.js';
 import { installLibrary } from './library.js';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -60,7 +60,7 @@ async function createWindow() {
         process.env.ASSETINDEXER_STORAGE_ROOT ||
         path.join(
           app.getPath('userData'),
-          'catalog-' + (process.env.ASSETINDEXER_EMBEDDING_BACKEND || 'hash'),
+          'catalog-' + configuredEmbeddingBackend(),
         ),
       origin: new URL(server.url).origin,
     });

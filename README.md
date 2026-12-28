@@ -12,17 +12,17 @@ From a source checkout with Python 3.11+ and Node installed, run these commands 
 ```sh
 python3 -m venv .venv
 source .venv/bin/activate
-python -m pip install -e '.[api]'
+python -m pip install -e '.[api,embeddings]'
 npm --prefix frontend ci
 npm --prefix frontend run library
 ```
 
-Choose **Library folders → Add folder…** once for each source. Start with a small folder on each drive. This SQLite desktop mode reads the originals in place. It stores metadata, vectors and generated previews in the Electron user data directory under `catalog-hash`. Set `ASSETINDEXER_STORAGE_ROOT` to choose an explicit local catalog before the first launch. The existing CLI ingest command still copies originals.
+Choose **Library folders → Add folder…** once for each source. Start with a small folder on each drive. This SQLite desktop mode reads the originals in place. It stores metadata, vectors and generated previews in the Electron user data directory under `catalog-gemma`. Set `ASSETINDEXER_STORAGE_ROOT` to choose an explicit local catalog before the first launch. The existing CLI ingest command still copies originals.
 
 * Scans run in a single background queue when folders are added and when the app opens. **Rescan** checks changes on demand. The desktop checks for drive status changes and queues a rescan on return. Changes during a connected session appear after a rescan. The signature includes inode, size, modification and change times, plus sidecar information.
 * Search, tags and stored thumbnails remain available offline. Images receive 256-pixel thumbnails when supported, small WAVs receive waveforms, and supported models reuse rendered thumbnails after caching. Other formats, oversized files and models without a cached render may show a type placeholder. Playable originals and interactive 3D previews require a connected source.
 * **Show in Finder** uses a connected, matching location for that content ID. Copies on several drives share a catalog entry. Reconnect the drive at the same path or use **Reconnect…** to select a moved folder. Confirm the replacement carefully. After a successful scan the library drops references missing from the new folder. **Remove** unlinks the root and keeps its files intact.
-* The desktop uses a private, short-lived loopback server and a separate SQLite catalog. Default desktop search combines word matching with deterministic hash vectors for a fully offline pilot. For semantic embeddings, install `.[api,embeddings]` and set `ASSETINDEXER_EMBEDDING_BACKEND=gemma` before launch. That creates a separate default catalog and requires access to the configured model. Set `ASSETINDEXER_PYTHON` to an absolute interpreter path if the app cannot find your virtual environment.
+* The desktop uses a private, short-lived loopback server and a separate SQLite catalog. Search combines word matching with local `google/embeddinggemma-2` semantic vectors. New or changed assets are embedded in batches and the vectors stay in SQLite, so unchanged rescans and later launches reuse them. The model is loaded once per process, preferring the local Hugging Face cache and downloading only when absent. Set `ASSETINDEXER_EMBEDDING_BACKEND=hash` only for an explicit lightweight fallback, which uses a separate `catalog-hash` directory. Set `ASSETINDEXER_PYTHON` to an absolute interpreter path if the app cannot find your virtual environment.
 * This launcher uses Python from the checkout. Electron's ordinary demo and remote API modes still run via `npm --prefix frontend run dev`. The packaged installer does not bundle a Python runtime.
 
 Run the [100,000-file pilot](docs/library-pilot.md) against generated files using `python -m tools.benchmark_library`.
@@ -132,6 +132,7 @@ migration header.
 | `ASSETINDEXER_EMBEDDING_DIM` | `256` | must match `vector(256)` in the migration; change only before first migrate |
 | `ASSETINDEXER_EMBEDDING_BACKEND` | `gemma` | `gemma` for semantic search; `hash` only for explicit tests/fixtures |
 | `ASSETINDEXER_EMBEDDING_MODEL` | `google/embeddinggemma-2` | local SentenceTransformers model ID |
+| `ASSETINDEXER_EMBEDDING_BATCH_SIZE` | `32` | new/changed assets embedded per model call |
 | `ASSETINDEXER_RRF_K` | `60` | reciprocal rank fusion constant |
 | `ASSETINDEXER_SEARCH_BRANCH_LIMIT` | `100` | reserved for the phase-2 ANN candidate window; does **not** cap MVP results (totals are exact) |
 | `ASSETINDEXER_MAX_LIMIT` / `ASSETINDEXER_PAGE_SIZE` | `200` / `50` | API pagination bounds |

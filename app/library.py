@@ -227,7 +227,7 @@ class Library:
                 continue
         return None
 
-    def _prepare(self, root, path):
+    def _prepare(self, root, path, *, embed=True):
         record, hint, _ = build_record(self.store, self.store.settings, path, root)
         if hint == "refresh":
             return record["id"], {
@@ -238,8 +238,9 @@ class Library:
         if existing and (existing.blob_path or hint == "skip"):
             return record["id"], None
         record["blob_path"] = ""
-        record["embedding"] = embeddings.embed_document(record["canonical_text"], self.store.settings)
         record["preview_path"], record["preview_content_type"] = cached_preview(self.store.settings, path, record)
+        if embed:
+            record["embedding"] = embeddings.embed_document(record["canonical_text"], self.store.settings)
         return record["id"], record
 
     def _flush(self, batch):
@@ -295,6 +296,22 @@ class Library:
         key = folder["id"]
         storage = self.store.settings.storage_root.resolve()
         batch = []
+        embedding_batch = []
+        batch_size = max(1, int(getattr(self.store.settings, "embedding_batch_size", 32)))
+
+        def flush_embeddings():
+            if not embedding_batch:
+                return
+            vectors = embeddings.embed_documents(
+                [record["canonical_text"] for _, record in embedding_batch],
+                self.store.settings,
+            )
+            if len(vectors) != len(embedding_batch):
+                raise ValueError("embedding backend returned an unexpected batch size")
+            for (location, record), vector in zip(embedding_batch, vectors):
+                record["embedding"] = vector
+                batch.append((location, record))
+            embedding_batch.clear()
 
         def failed(error):
             state["errors"] += 1
@@ -326,18 +343,25 @@ class Library:
                             "SELECT asset_id FROM library_files WHERE folder_id=? AND relative_path=? AND signature=?",
                             (key, relative, stamp)).fetchone()
                     if old:
-                        asset_id, record = None, None
+                        batch.append(((key, relative, None, stamp), None))
                     else:
-                        asset_id, record = self._prepare(root, path)
+                        asset_id, record = self._prepare(root, path, embed=False)
                         if (
                             signature(path.stat()) != signature(info)
                             or sidecar_stamp(path, root) != sidecar_state
                         ):
                             raise OSError("File or sidecar changed during indexing")
-                    batch.append(((key, relative, asset_id, stamp), record))
+                        location = (key, relative, asset_id, stamp)
+                        if record and "_refresh_preview_type" not in record:
+                            embedding_batch.append((location, record))
+                        else:
+                            batch.append((location, record))
                     state["processed"] += 1
                 except (OSError, ValueError) as error:
                     failed(error)
+                if len(embedding_batch) >= batch_size:
+                    flush_embeddings()
                 if len(batch) >= 128:
                     self._flush(batch)
+        flush_embeddings()
         self._flush(batch)

@@ -71,7 +71,11 @@ def _load_gemma(model: str) -> Any:
                     "Install the 'embeddings' extra or set ASSETINDEXER_EMBEDDING_BACKEND=hash "
                     "for explicit offline tests."
                 ) from exc
-            _GEMMA_MODELS[model] = SentenceTransformer(model)
+            try:
+                encoder = SentenceTransformer(model, local_files_only=True)
+            except OSError:
+                encoder = SentenceTransformer(model)
+            _GEMMA_MODELS[model] = encoder
         return _GEMMA_MODELS[model]
 
 
@@ -85,6 +89,31 @@ def _gemma_embed_text(text: str, dim: int, model: str, prompt_name: str | None) 
     with _GEMMA_LOCK:
         vector = encoder.encode(text, **options)
     return [float(value) for value in vector]
+
+
+def _gemma_embed_texts(
+    texts: list[str],
+    dim: int,
+    model: str,
+    prompt_name: str | None,
+    batch_size: int,
+) -> list[list[float]]:
+    if not texts:
+        return []
+    if dim not in GEMMA_DIMENSIONS:
+        raise ValueError(f"embeddingGemma-2 supports dimensions {sorted(GEMMA_DIMENSIONS)}, got {dim}")
+    encoder = _load_gemma(model)
+    options: dict[str, Any] = {
+        "normalize_embeddings": True,
+        "truncate_dim": dim,
+        "batch_size": max(1, int(batch_size)),
+        "show_progress_bar": False,
+    }
+    if prompt_name:
+        options["prompt_name"] = prompt_name
+    with _GEMMA_LOCK:
+        vectors = encoder.encode(texts, **options)
+    return [[float(value) for value in vector] for vector in vectors]
 
 
 def embed_text(
@@ -116,6 +145,23 @@ def embed_document(text: str, settings: Any) -> list[float]:
         model=settings.embedding_model,
         prompt_name="Document",
     )
+
+
+def embed_documents(texts: Iterable[str], settings: Any) -> list[list[float]]:
+    items = list(texts)
+    if not items:
+        return []
+    if settings.embedding_backend in {"hash", "hashed"}:
+        return [_hash_embed_text(text, settings.embedding_dim) for text in items]
+    if settings.embedding_backend in {"gemma", "sentence-transformers"}:
+        return _gemma_embed_texts(
+            items,
+            settings.embedding_dim,
+            settings.embedding_model,
+            "Document",
+            getattr(settings, "embedding_batch_size", 32),
+        )
+    raise ValueError(f"unknown embedding backend: {settings.embedding_backend!r}")
 
 
 def embed_query(text: str, settings: Any) -> list[float]:

@@ -27,6 +27,7 @@ postgres = [
 embeddings = [
     "sentence-transformers>=4.0",
     "pillow>=10",
+    "torch>=2.6,<2.8",
     "torchvision>=0.20",
     "torchaudio>=2.4",
 ]

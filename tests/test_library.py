@@ -9,7 +9,7 @@ from app.config import Settings
 from app.ingest import ingest_file
 from app.library import Library
 from app.search import SearchFilters
-from app.store.sqlite_store import SqliteAssetStore
+from app.store.sqlite_store import SqliteAssetStore, decode_vector
 from tests.helpers import make_png
 from tests.test_api import API_AVAILABLE
 
@@ -24,6 +24,7 @@ class LibraryTests(unittest.TestCase):
         self.file = self.source / "tree.obj"
         self.file.write_text("v 1 2 3")
         self.cfg = Settings(storage_root=self.base / "storage", embedding_backend="hash",
+                            embedding_batch_size=2,
                             library_token="local-test",
                             cors_origins=("http://127.0.0.1:8765",))
         self.store = SqliteAssetStore(self.cfg)
@@ -124,6 +125,35 @@ class LibraryTests(unittest.TestCase):
         repaired, = self.scan()
         self.assertEqual(repaired.preview_content_type, "image/svg+xml")
 
+    def test_new_assets_embed_in_batches_and_unchanged_rescan_reuses_vectors(self):
+        for index in range(3):
+            (self.source / f"extra_{index}.obj").write_text(f"v {index} 0 0", encoding="utf-8")
+        from app import embeddings
+
+        original = embeddings.embed_documents
+        with patch("app.embeddings.embed_documents", wraps=original) as batch_embed:
+            assets = self.scan()
+        self.assertEqual([len(call.args[0]) for call in batch_embed.call_args_list], [2, 2])
+        self.assertEqual(len(assets), 4)
+        with self.store._lock:
+            rows = self.store._conn.execute("SELECT embedding FROM assets").fetchall()
+        self.assertEqual(len(rows), 4)
+        self.assertTrue(all(len(decode_vector(row[0])) == self.cfg.embedding_dim for row in rows))
+
+        asset_ids = {asset.id for asset in assets}
+        with patch("app.embeddings.embed_documents", side_effect=AssertionError("cached embedding recomputed")):
+            rescanned = self.scan()
+        self.assertEqual({asset.id for asset in rescanned}, asset_ids)
+
+    def test_embedding_failure_stops_the_scan_after_one_batch_attempt(self):
+        for index in range(3):
+            (self.source / f"extra_{index}.obj").write_text(f"v {index} 0 0", encoding="utf-8")
+        with patch("app.embeddings.embed_documents", side_effect=ValueError("embedding failed")) as embed:
+            result = self.library.scan(self.key)
+        self.assertEqual(result["status"], "error")
+        self.assertEqual(result["errors"], 1)
+        self.assertEqual(embed.call_count, 1)
+
     def test_duplicate_roots_locations_and_copy_promotion(self):
         with self.assertRaises(ValueError):
             self.library.add(self.source)
@@ -151,8 +181,8 @@ class LibraryTests(unittest.TestCase):
         resume = threading.Event()
         prepare = self.library._prepare
 
-        def hold_record(*args):
-            result = prepare(*args)
+        def hold_record(*args, **kwargs):
+            result = prepare(*args, **kwargs)
             ready.set()
             resume.wait(10)
             return result
