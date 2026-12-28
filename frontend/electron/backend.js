@@ -40,7 +40,40 @@ export async function startCatalog({
     stdio: ['pipe', 'pipe', 'inherit'],
     env: catalogEnvironment({ token, storage, origin, env }),
   });
-  const close = () => child.stdin.end();
+  let closing = null;
+  const close = () => {
+    if (closing) return closing;
+    closing = new Promise((resolve) => {
+      if (child.exitCode !== null) {
+        resolve();
+        return;
+      }
+      const terminate = setTimeout(() => {
+        try {
+          child.kill('SIGTERM');
+        } catch {
+          /* The process may have exited between checks. */
+        }
+      }, 3000);
+      const force = setTimeout(() => {
+        try {
+          child.kill('SIGKILL');
+        } catch {
+          /* The process may have exited between checks. */
+        }
+        resolve();
+      }, 5000);
+      terminate.unref?.();
+      force.unref?.();
+      child.once('exit', () => {
+        clearTimeout(terminate);
+        clearTimeout(force);
+        resolve();
+      });
+      child.stdin.end();
+    });
+    return closing;
+  };
   child.stdin.on('error', () => {}); // Backend may have exited before Electron.
   const lines = createInterface({ input: child.stdout });
   try {

@@ -109,6 +109,46 @@
 .library-error[hidden] {
   display: none;
 }
+.library-storage {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin: 0 0 16px;
+  padding: 14px 16px;
+  border: 1px solid var(--lf-border);
+  border-radius: 12px;
+  background: var(--lf-surface);
+}
+.library-storage[hidden] {
+  display: none;
+}
+.library-storage__info {
+  min-width: 0;
+}
+.library-storage__title {
+  margin: 0;
+  font-size: 14px;
+  letter-spacing: 0;
+}
+.library-storage__path {
+  margin: 4px 0 0;
+  color: var(--lf-ink);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+}
+.library-storage__note {
+  margin: 6px 0 0;
+  color: var(--lf-muted);
+  font-size: 12.5px;
+}
+.library-storage__button {
+  flex: none;
+  padding: 7px 12px;
+  border-radius: 9px;
+  font-size: 13px;
+}
 .library-list {
   display: grid;
   gap: 12px;
@@ -287,6 +327,12 @@
     align-self: flex-start;
   }
   .library-add {
+    align-self: stretch;
+  }
+  .library-storage {
+    flex-direction: column;
+  }
+  .library-storage__button {
     align-self: stretch;
   }
 }

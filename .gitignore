@@ -11,3 +11,5 @@ dist/
 *.sqlite-shm
 *.sqlite-wal
 coverage/
+frontend/runtime/
+frontend/release/

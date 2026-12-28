@@ -12,7 +12,8 @@
     "test:library": "electron tools/library-smoke.cjs",
     "start": "electron .",
     "pack": "electron-builder --dir",
-    "dist": "electron-builder"
+    "dist": "electron-builder",
+    "test:storage": "electron tools/storage-smoke.cjs"
   },
   "engines": {
     "node": ">=18"

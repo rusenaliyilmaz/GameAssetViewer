@@ -11,6 +11,7 @@ fs.writeFileSync(disk, 'v 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3');
 app.once('quit', () => fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 3 }));
 app.setPath('userData', path.join(tmp, 'user-data'));
 process.env.ASSETINDEXER_STORAGE_ROOT = path.join(tmp, 'electron-database');
+fs.mkdirSync(process.env.ASSETINDEXER_STORAGE_ROOT, { recursive: true });
 process.env.ASSETINDEXER_EMBEDDING_BACKEND ||= 'hash';
 process.env.ASSETINDEXER_PORT = '0';
 process.argv.push('--library');
