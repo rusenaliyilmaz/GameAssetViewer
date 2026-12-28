@@ -1,0 +1,173 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1440" height="900" viewBox="0 0 1440 900" role="img" aria-labelledby="title desc">
+  <title id="title">AssetIndexer library overview</title>
+  <desc id="desc">A mockup of the AssetIndexer dashboard showing search, classic filters, asset metadata, and image, model, material, and audio previews.</desc>
+  <defs>
+    <linearGradient id="canyon" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#fb923c"/><stop offset="1" stop-color="#7c2d12"/>
+    </linearGradient>
+    <linearGradient id="knight" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3f4652"/><stop offset="1" stop-color="#171a21"/>
+    </linearGradient>
+    <linearGradient id="potion" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#e11d48"/><stop offset="1" stop-color="#7f1d1d"/>
+    </linearGradient>
+    <linearGradient id="audio" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#134e4a"/><stop offset="1" stop-color="#0f2f2d"/>
+    </linearGradient>
+    <linearGradient id="copper" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#f59e0b"/><stop offset="1" stop-color="#92400e"/>
+    </linearGradient>
+    <linearGradient id="forest" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#84cc16"/><stop offset="1" stop-color="#365314"/>
+    </linearGradient>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="8" stdDeviation="12" flood-color="#171a21" flood-opacity="0.10"/>
+    </filter>
+    <clipPath id="mediaClip"><rect width="337" height="120" rx="14"/></clipPath>
+  </defs>
+
+  <rect width="1440" height="900" fill="#f3f1ec"/>
+  <rect width="1440" height="88" fill="#171a21"/>
+  <polygon points="48,24 62,38 48,52 34,38" fill="#f2a93b"/>
+  <text x="82" y="43" fill="#ffffff" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="25" font-weight="700">AssetIndexer</text>
+  <text x="82" y="65" fill="#b8bdc9" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="13">Game asset library</text>
+  <rect x="1130" y="27" width="126" height="34" rx="17" fill="none" stroke="#3a4050"/>
+  <text x="1150" y="49" fill="#d6dae3" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="12">Demo data</text>
+  <rect x="1290" y="31" width="36" height="20" rx="10" fill="#6d4aff"/>
+  <circle cx="1316" cy="41" r="7" fill="#ffffff"/>
+  <text x="1340" y="48" fill="#ffffff" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="13">On</text>
+
+  <rect x="40" y="120" width="288" height="700" rx="14" fill="#ffffff" stroke="#e3ded4" filter="url(#shadow)"/>
+  <text x="64" y="154" fill="#6b7280" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="12" font-weight="700" letter-spacing="1.5">SEARCH</text>
+  <rect x="64" y="166" width="240" height="42" rx="9" fill="#faf8f4" stroke="#e3ded4"/>
+  <circle cx="84" cy="186" r="7" fill="none" stroke="#6b7280" stroke-width="2"/>
+  <path d="M89 191 L95 197" stroke="#6b7280" stroke-width="2" stroke-linecap="round"/>
+  <text x="105" y="192" fill="#6b7280" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="13">Name, description, tag…</text>
+
+  <text x="64" y="238" fill="#6b7280" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="12" font-weight="700" letter-spacing="1.5">CLASSIC FILTERS</text>
+  <text x="64" y="269" fill="#1d2027" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="13" font-weight="600">Type</text>
+  <rect x="64" y="278" width="240" height="38" rx="9" fill="#faf8f4" stroke="#e3ded4"/>
+  <text x="80" y="302" fill="#1d2027" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="13">All asset types</text>
+  <text x="64" y="341" fill="#1d2027" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="13" font-weight="600">Style</text>
+  <rect x="64" y="350" width="240" height="38" rx="9" fill="#faf8f4" stroke="#e3ded4"/>
+  <text x="80" y="374" fill="#1d2027" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="13">All styles</text>
+  <text x="64" y="413" fill="#1d2027" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="13" font-weight="600">Engine</text>
+  <rect x="64" y="422" width="240" height="38" rx="9" fill="#faf8f4" stroke="#e3ded4"/>
+  <text x="80" y="446" fill="#1d2027" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="13">All engines</text>
+  <text x="64" y="485" fill="#1d2027" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="13" font-weight="600">Pack</text>
+  <rect x="64" y="494" width="240" height="38" rx="9" fill="#faf8f4" stroke="#e3ded4"/>
+  <text x="80" y="518" fill="#1d2027" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="13">All packs</text>
+  <rect x="64" y="558" width="240" height="70" rx="10" fill="#faf8f4" stroke="#e3ded4"/>
+  <text x="80" y="582" fill="#1d2027" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="13" font-weight="600">File size (bytes)</text>
+  <rect x="80" y="594" width="94" height="24" rx="6" fill="#ffffff" stroke="#e3ded4"/>
+  <rect x="190" y="594" width="94" height="24" rx="6" fill="#ffffff" stroke="#e3ded4"/>
+  <text x="90" y="610" fill="#6b7280" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="11">Min</text>
+  <text x="200" y="610" fill="#6b7280" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="11">Max</text>
+  <rect x="64" y="650" width="112" height="40" rx="10" fill="#6d4aff"/>
+  <text x="91" y="675" fill="#ffffff" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="13" font-weight="700">Search</text>
+  <rect x="184" y="650" width="120" height="40" rx="10" fill="#ffffff" stroke="#e3ded4"/>
+  <text x="202" y="675" fill="#1d2027" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="13" font-weight="600">Clear filters</text>
+  <text x="64" y="724" fill="#6b7280" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="12">Filters are applied before</text>
+  <text x="64" y="742" fill="#6b7280" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="12">retrieval, per the API contract.</text>
+
+  <text x="352" y="151" fill="#1d2027" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="25" font-weight="700">Asset library</text>
+  <text x="352" y="178" fill="#6b7280" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="14" font-weight="600">12 assets · Demo catalogue</text>
+  <rect x="1110" y="137" width="289" height="32" rx="16" fill="#efebff" stroke="#6d4aff"/>
+  <text x="1130" y="158" fill="#6d4aff" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="12" font-weight="700">Hybrid search ready</text>
+
+  <g transform="translate(352 210)" filter="url(#shadow)">
+    <rect width="337" height="220" rx="14" fill="#ffffff" stroke="#e3ded4"/>
+    <g clip-path="url(#mediaClip)">
+      <rect width="337" height="120" fill="url(#canyon)"/>
+      <circle cx="265" cy="30" r="25" fill="#fde68a"/>
+      <path d="M0 102 L75 40 L145 102 L215 50 L337 102 L337 120 L0 120Z" fill="#431407" opacity="0.85"/>
+    </g>
+    <rect x="10" y="94" width="62" height="20" rx="10" fill="#2563eb"/>
+    <text x="22" y="108" fill="#ffffff" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="10" font-weight="700">IMAGE</text>
+    <text x="16" y="151" fill="#1d2027" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="16" font-weight="700">Sunset Canyon Backdrop</text>
+    <text x="16" y="174" fill="#6b7280" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="12">image_2d · PNG · 1920×1080</text>
+    <rect x="16" y="187" width="62" height="20" rx="10" fill="#faf8f4" stroke="#e3ded4"/>
+    <text x="25" y="201" fill="#6b7280" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="10">background</text>
+  </g>
+
+  <g transform="translate(707 210)" filter="url(#shadow)">
+    <rect width="337" height="220" rx="14" fill="#ffffff" stroke="#e3ded4"/>
+    <g clip-path="url(#mediaClip)">
+      <rect width="337" height="120" fill="url(#knight)"/>
+      <path d="M150 24 L187 24 L197 48 L187 67 L187 91 L150 91 L150 67 L140 48Z" fill="#9ca3af"/>
+      <rect x="157" y="39" width="24" height="7" rx="3" fill="#171a21"/>
+      <path d="M137 91 L200 91 L215 120 L122 120Z" fill="#6b7280"/>
+      <path d="M213 35 L225 35 L225 112 L213 112Z" fill="#d1d5db"/>
+      <path d="M207 35 L231 35 L219 20Z" fill="#f2a93b"/>
+    </g>
+    <rect x="10" y="94" width="76" height="20" rx="10" fill="#171a21" opacity="0.9"/>
+    <text x="20" y="108" fill="#ffffff" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="10" font-weight="700">3D MODEL</text>
+    <text x="16" y="151" fill="#1d2027" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="16" font-weight="700">Rusted Knight — Low Poly</text>
+    <text x="16" y="174" fill="#6b7280" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="12">model_3d · GLB · rigged</text>
+    <rect x="16" y="187" width="55" height="20" rx="10" fill="#faf8f4" stroke="#e3ded4"/>
+    <text x="26" y="201" fill="#6b7280" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="10">hero</text>
+  </g>
+
+  <g transform="translate(1062 210)" filter="url(#shadow)">
+    <rect width="337" height="220" rx="14" fill="#ffffff" stroke="#e3ded4"/>
+    <g clip-path="url(#mediaClip)">
+      <rect width="337" height="120" fill="url(#potion)"/>
+      <path d="M151 18 L186 18 L186 30 L202 50 Q202 105 168 105 Q134 105 134 50 L150 30Z" fill="#fda4af"/>
+      <rect x="153" y="12" width="30" height="12" rx="4" fill="#fbbf24"/>
+      <path d="M151 60 Q168 70 185 60" fill="none" stroke="#ffffff" stroke-width="5" opacity="0.65"/>
+    </g>
+    <rect x="10" y="94" width="76" height="20" rx="10" fill="#171a21" opacity="0.9"/>
+    <text x="20" y="108" fill="#ffffff" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="10" font-weight="700">UI SPRITE</text>
+    <text x="16" y="151" fill="#1d2027" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="16" font-weight="700">Health Potion Icon</text>
+    <text x="16" y="174" fill="#6b7280" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="12">ui_sprite · PNG · 64×64</text>
+    <rect x="16" y="187" width="55" height="20" rx="10" fill="#faf8f4" stroke="#e3ded4"/>
+    <text x="26" y="201" fill="#6b7280" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="10">inventory</text>
+  </g>
+
+  <g transform="translate(352 448)" filter="url(#shadow)">
+    <rect width="337" height="220" rx="14" fill="#ffffff" stroke="#e3ded4"/>
+    <g clip-path="url(#mediaClip)">
+      <rect width="337" height="120" fill="url(#audio)"/>
+      <path d="M30 60 L30 60 M42 50 L42 70 M54 30 L54 90 M66 40 L66 80 M78 20 L78 100 M90 40 L90 80 M102 30 L102 90 M114 50 L114 70 M126 20 L126 100 M138 40 L138 80 M150 30 L150 90 M162 50 L162 70 M174 20 L174 100 M186 40 L186 80 M198 30 L198 90 M210 50 L210 70 M222 20 L222 100 M234 40 L234 80 M246 30 L246 90 M258 50 L258 70 M270 20 L270 100 M282 40 L282 80 M294 30 L294 90" stroke="#99f6e4" stroke-width="5" stroke-linecap="round" opacity="0.85"/>
+    </g>
+    <rect x="10" y="94" width="58" height="20" rx="10" fill="#0f766e"/>
+    <text x="22" y="108" fill="#ffffff" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="10" font-weight="700">AUDIO</text>
+    <text x="16" y="151" fill="#1d2027" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="16" font-weight="700">Blade Swing Whoosh</text>
+    <text x="16" y="174" fill="#6b7280" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="12">sfx · WAV · 0.45 seconds</text>
+    <rect x="16" y="187" width="55" height="20" rx="10" fill="#faf8f4" stroke="#e3ded4"/>
+    <text x="26" y="201" fill="#6b7280" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="10">combat</text>
+  </g>
+
+  <g transform="translate(707 448)" filter="url(#shadow)">
+    <rect width="337" height="220" rx="14" fill="#ffffff" stroke="#e3ded4"/>
+    <g clip-path="url(#mediaClip)">
+      <rect width="337" height="120" fill="url(#copper)"/>
+      <circle cx="168" cy="58" r="42" fill="none" stroke="#fde68a" stroke-width="8" opacity="0.75"/>
+      <circle cx="168" cy="58" r="24" fill="none" stroke="#92400e" stroke-width="5" opacity="0.65"/>
+      <path d="M40 30 L297 30 M40 88 L297 88" stroke="#fde68a" stroke-width="3" opacity="0.35"/>
+    </g>
+    <rect x="10" y="94" width="76" height="20" rx="10" fill="#92400e"/>
+    <text x="20" y="108" fill="#ffffff" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="10" font-weight="700">MATERIAL</text>
+    <text x="16" y="151" fill="#1d2027" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="16" font-weight="700">Brushed Copper PBR</text>
+    <text x="16" y="174" fill="#6b7280" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="12">material · 2048² · PBR maps</text>
+    <rect x="16" y="187" width="55" height="20" rx="10" fill="#faf8f4" stroke="#e3ded4"/>
+    <text x="26" y="201" fill="#6b7280" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="10">metal</text>
+  </g>
+
+  <g transform="translate(1062 448)" filter="url(#shadow)">
+    <rect width="337" height="220" rx="14" fill="#ffffff" stroke="#e3ded4"/>
+    <g clip-path="url(#mediaClip)">
+      <rect width="337" height="120" fill="url(#forest)"/>
+      <circle cx="70" cy="40" r="25" fill="#4d7c0f"/><circle cx="145" cy="30" r="30" fill="#4d7c0f"/>
+      <circle cx="225" cy="50" r="28" fill="#4d7c0f"/><circle cx="295" cy="30" r="22" fill="#4d7c0f"/>
+      <circle cx="110" cy="90" r="28" fill="#365314"/><circle cx="190" cy="90" r="30" fill="#365314"/>
+      <circle cx="270" cy="90" r="26" fill="#365314"/>
+    </g>
+    <rect x="10" y="94" width="62" height="20" rx="10" fill="#2563eb"/>
+    <text x="22" y="108" fill="#ffffff" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="10" font-weight="700">IMAGE</text>
+    <text x="16" y="151" fill="#1d2027" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="16" font-weight="700">Top-Down Forest Tiles</text>
+    <text x="16" y="174" fill="#6b7280" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="12">image_2d · PNG · tileable</text>
+    <rect x="16" y="187" width="55" height="20" rx="10" fill="#faf8f4" stroke="#e3ded4"/>
+    <text x="26" y="201" fill="#6b7280" font-family="system-ui, -apple-system, Segoe UI, sans-serif" font-size="10">tiles</text>
+  </g>
+</svg>

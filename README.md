@@ -5,6 +5,25 @@ This was built entirely by AI, with little to no supervision. Use it as you desi
 A local game-asset library with a Python backend, a web/Electron frontend,
 search, metadata, previews, and optional 3D viewing.
 
+## Core features
+
+- **Hybrid search and filters:** combine text, semantic search, and classic
+  filters for type, style, creator, engine, perspective, pack, and file size.
+- **Rich asset details:** inspect metadata and tags, image and audio previews,
+  and interactive 3D model details.
+- **Local library workflow:** index folder-based libraries, keep an offline
+  SQLite catalog, and use the web or Electron interface.
+
+## A look inside
+
+![AssetIndexer library overview](docs/images/library-overview.svg)
+
+*Library overview: search, filters, metadata, and type-aware previews.*
+
+![AssetIndexer asset details](docs/images/asset-detail.svg)
+
+*Asset details: 3D preview, metadata, tags, and original-file actions.*
+
 ## Requirements
 
 - Python 3.11 or newer
@@ -67,6 +86,6 @@ npm --prefix frontend run dist
 
 ## License and notices
 
-The original project code and documentation are released under CC0 1.0; see
-`LICENSE`. Third-party dependencies and models retain their own licenses;
-see `NOTICE`.
+The original project code, documentation, and interface mockups are released
+under CC0 1.0; see `LICENSE`. Third-party dependencies and models retain their
+own licenses; see `NOTICE`.
