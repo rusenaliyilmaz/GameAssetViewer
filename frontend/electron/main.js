@@ -111,12 +111,8 @@ async function changeCatalogStorage(directory) {
   }
   const next = path.resolve(directory);
   if (next === catalogStorage.path) return { restarting: false, path: next };
-  // Refuse before creating anything when a scan is already active.
-  if (catalog && await catalogHasActiveScans(catalog)) {
-    throw new Error('Wait for active scans to finish before changing the index folder.');
-  }
-  ensureStorageDirectory(next);
-  // Recheck after filesystem work, immediately before persisting a new location.
+  ensureStorageDirectory(next, { create: false });
+  // The native picker returns an existing folder. Check immediately before persistence.
   if (catalog && await catalogHasActiveScans(catalog)) {
     throw new Error('Wait for active scans to finish before changing the index folder.');
   }
