@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "author": "AssetIndexer",
-  "license": "MIT",
+  "license": "CC0-1.0",
   "type": "module",
   "description": "Dependency-light AssetIndexer asset library frontend (API_CONTRACT.md) with Three.js 3D detail previews and an Electron shell.",
   "scripts": {
