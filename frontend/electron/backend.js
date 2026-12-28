@@ -3,6 +3,13 @@ import { randomBytes } from 'node:crypto';
 import { createInterface } from 'node:readline';
 import { setTimeout as delay } from 'node:timers/promises';
 
+export const DEFAULT_EMBEDDING_BACKEND = 'gemma';
+
+export function configuredEmbeddingBackend(env = process.env) {
+  const value = env.ASSETINDEXER_EMBEDDING_BACKEND;
+  return typeof value === 'string' && value.trim() ? value.trim().toLowerCase() : DEFAULT_EMBEDDING_BACKEND;
+}
+
 // The server binds its own ephemeral port. No token in command lines or URLs.
 export async function startCatalog({ root, storage, origin }) {
   const token = randomBytes(32).toString('hex');
@@ -14,7 +21,7 @@ export async function startCatalog({ root, storage, origin }) {
       ASSETINDEXER_LIBRARY_TOKEN: token,
       ASSETINDEXER_STORAGE_ROOT: storage,
       ASSETINDEXER_BACKEND: 'sqlite',
-      ASSETINDEXER_EMBEDDING_BACKEND: process.env.ASSETINDEXER_EMBEDDING_BACKEND || 'hash',
+      ASSETINDEXER_EMBEDDING_BACKEND: configuredEmbeddingBackend(),
       ASSETINDEXER_CORS_ORIGINS: origin,
     },
   });

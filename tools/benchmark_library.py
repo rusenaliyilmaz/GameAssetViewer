@@ -17,16 +17,22 @@ from app.store.sqlite_store import SqliteAssetStore
 from .library_fixtures import CATEGORIES, create_files
 
 
-def benchmark(count, queries):
+def benchmark(count, queries, *, backend="hash", batch_size=32):
     with tempfile.TemporaryDirectory() as tmp:
         folder = Path(tmp).resolve() / "models"
         create_files(folder, count)
-        settings = Settings(storage_root=folder.parent / "storage", embedding_backend="hash")
+        settings = Settings(
+            storage_root=folder.parent / "storage",
+            embedding_backend=backend,
+            embedding_batch_size=batch_size,
+        )
         results = {
             "system": platform.platform(),
             "machine": platform.machine(),
             "count": count,
             "dimensions": settings.embedding_dim,
+            "embedding_backend": settings.embedding_backend,
+            "batch_size": settings.embedding_batch_size,
             "queries": queries,
         }
         store = SqliteAssetStore(settings)
@@ -129,7 +135,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--count", type=int, default=100000)
     parser.add_argument("--queries", type=int, default=100)
+    parser.add_argument("--backend", choices=("hash", "gemma"), default="hash")
+    parser.add_argument("--batch-size", type=int, default=32)
     args = parser.parse_args()
-    if args.queries < 1 or args.count < 1 or args.queries > args.count:
+    if args.queries < 1 or args.count < 1 or args.queries > args.count or args.batch_size < 1:
         parser.error("Use positive counts with queries <= count.")
-    benchmark(args.count, args.queries)
+    benchmark(args.count, args.queries, backend=args.backend, batch_size=args.batch_size)

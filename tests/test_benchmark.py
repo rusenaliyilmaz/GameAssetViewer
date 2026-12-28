@@ -18,6 +18,8 @@ class BenchmarkTests(unittest.TestCase):
         with contextlib.redirect_stdout(io.StringIO()):
             results = benchmark(count=30, queries=4)
         self.assertEqual(results["count"], 30)
+        self.assertEqual(results["embedding_backend"], "hash")
+        self.assertEqual(results["batch_size"], 32)
         self.assertEqual(
             results["offline_verified"],
             {"folder_status": "offline", "original_available": False, "matching_queries": 4},

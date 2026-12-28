@@ -2,7 +2,7 @@
 import os
 import unittest
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from app import embeddings
 
@@ -53,6 +53,28 @@ class TestEmbeddings(unittest.TestCase):
         with patch("app.embeddings._gemma_embed_text", return_value=[0.0] * 256) as embed:
             embeddings.embed_query("rock", settings)
             embed.assert_called_once_with("rock", 256, "google/embeddinggemma-2", "SearchQuery")
+
+    def test_gemma_documents_encode_as_one_configured_batch(self):
+        settings = SimpleNamespace(
+            embedding_dim=256,
+            embedding_backend="gemma",
+            embedding_model="google/embeddinggemma-2",
+            embedding_batch_size=2,
+        )
+        encoder = Mock()
+        encoder.encode.return_value = [[1.0, 0.0], [0.0, 1.0]]
+        with patch("app.embeddings._load_gemma", return_value=encoder) as load:
+            vectors = embeddings.embed_documents(["oak tree", "rock model"], settings)
+        self.assertEqual(vectors, [[1.0, 0.0], [0.0, 1.0]])
+        load.assert_called_once_with("google/embeddinggemma-2")
+        encoder.encode.assert_called_once_with(
+            ["oak tree", "rock model"],
+            normalize_embeddings=True,
+            truncate_dim=256,
+            batch_size=2,
+            show_progress_bar=False,
+            prompt_name="Document",
+        )
 
     def test_gemma_rejects_unsupported_dimension(self):
         with self.assertRaises(ValueError):

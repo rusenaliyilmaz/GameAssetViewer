@@ -13,6 +13,7 @@ from pathlib import Path
 from .embeddings import DEFAULT_MODEL as DEFAULT_EMBEDDING_MODEL
 
 DEFAULT_EMBEDDING_DIM = 256
+DEFAULT_EMBEDDING_BATCH_SIZE = 32
 DEFAULT_RRF_K = 60
 DEFAULT_SEARCH_BRANCH_LIMIT = 100
 DEFAULT_MAX_LIMIT = 200
@@ -52,6 +53,7 @@ class Settings:
     embedding_dim: int = DEFAULT_EMBEDDING_DIM
     embedding_backend: str = "gemma"
     embedding_model: str = DEFAULT_EMBEDDING_MODEL
+    embedding_batch_size: int = DEFAULT_EMBEDDING_BATCH_SIZE
     rrf_k: int = DEFAULT_RRF_K
     # Reserved for the phase-2 ANN candidate window (see migration header).
     # The MVP query path no longer caps branch candidates: totals are exact
@@ -89,6 +91,7 @@ def get_settings() -> Settings:
         embedding_dim=_env_int("ASSETINDEXER_EMBEDDING_DIM", DEFAULT_EMBEDDING_DIM),
         embedding_backend=_env_str("ASSETINDEXER_EMBEDDING_BACKEND", "gemma").lower(),
         embedding_model=_env_str("ASSETINDEXER_EMBEDDING_MODEL", DEFAULT_EMBEDDING_MODEL),
+        embedding_batch_size=max(1, _env_int("ASSETINDEXER_EMBEDDING_BATCH_SIZE", DEFAULT_EMBEDDING_BATCH_SIZE)),
         rrf_k=_env_int("ASSETINDEXER_RRF_K", DEFAULT_RRF_K),
         search_branch_limit=_env_int("ASSETINDEXER_SEARCH_BRANCH_LIMIT", DEFAULT_SEARCH_BRANCH_LIMIT),
         max_limit=_env_int("ASSETINDEXER_MAX_LIMIT", DEFAULT_MAX_LIMIT),
