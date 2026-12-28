@@ -58,6 +58,31 @@ test('a chosen index folder is written atomically, read on restart, and can rese
     defaultCatalogDirectory(userData, 'gemma'));
 });
 
+test('the chosen index folder survives an app product-name change', (t) => {
+  const settingsDirectory = temporaryDirectory(t);
+  const firstUserData = temporaryDirectory(t);
+  const renamedUserData = temporaryDirectory(t);
+  const chosen = path.join(temporaryDirectory(t), 'Shared Asset Index');
+  mkdirSync(chosen);
+  writeStorageSetting(settingsDirectory, chosen);
+  const first = resolveCatalogStorage({
+    env: {},
+    userData: firstUserData,
+    settingsDirectory,
+    backend: 'gemma',
+  });
+  const renamed = resolveCatalogStorage({
+    env: {},
+    userData: renamedUserData,
+    settingsDirectory,
+    backend: 'gemma',
+  });
+  assert.equal(first.path, chosen);
+  assert.equal(renamed.path, chosen);
+  assert.equal(renamed.custom, true);
+  assert.notEqual(renamed.defaultPath, first.defaultPath);
+});
+
 test('corrupt or relative saved storage settings fall back safely', (t) => {
   const userData = temporaryDirectory(t);
   writeFileSync(path.join(userData, STORAGE_SETTINGS_FILE), '{broken');

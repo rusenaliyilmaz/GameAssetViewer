@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { existsSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync, realpathSync, rmSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -23,24 +23,58 @@ print(json.dumps({
 }))
 `], { encoding: 'utf8' }));
 const basePython = realpathSync(details.base_prefix);
+const filesystemRoot = path.parse(basePython).root;
+if (basePython === filesystemRoot ||
+    !existsSync(path.join(basePython, 'bin', `python${details.version}`)) ||
+    !existsSync(path.join(basePython, 'lib', `python${details.version}`, 'os.py'))) {
+  throw new Error(`Base interpreter does not look like a standalone Python prefix: ${basePython}`);
+}
 const sitePackages = realpathSync(details.site_packages);
 const runtimeSitePackages = path.join(runtimeRoot, 'lib', `python${details.version}`, 'site-packages');
+
+function prunePythonBytecode(directory) {
+  for (const entry of readdirSync(directory, { withFileTypes: true })) {
+    const candidate = path.join(directory, entry.name);
+    if (entry.isDirectory()) {
+      if (entry.name === '__pycache__') rmSync(candidate, { recursive: true, force: true });
+      else prunePythonBytecode(candidate);
+    } else if (entry.isFile() && ['.pyc', '.pyo'].includes(path.extname(entry.name))) {
+      rmSync(candidate, { force: true });
+    }
+  }
+}
 
 rmSync(runtimeRoot, { recursive: true, force: true });
 execFileSync('/usr/bin/ditto', [basePython, runtimeRoot], { stdio: 'inherit' });
 execFileSync('/usr/bin/ditto', [sitePackages, runtimeSitePackages], { stdio: 'inherit' });
+prunePythonBytecode(runtimeRoot);
 
 const runtimePython = path.join(runtimeRoot, 'bin', 'python3');
-const probe = JSON.parse(execFileSync(runtimePython, ['-I', '-c', `
+const verificationEnv = {
+  ...process.env,
+  PYTHONDONTWRITEBYTECODE: '1',
+  PYTHONNOUSERSITE: '1',
+};
+delete verificationEnv.PYTHONHOME;
+delete verificationEnv.PYTHONPATH;
+const probe = JSON.parse(execFileSync(runtimePython, ['-c', `
 import json, os, sys
 import fastapi, numpy, PIL, sentence_transformers, torch, uvicorn
 print(json.dumps({
     "prefix": os.path.realpath(sys.prefix),
     "torch": torch.__version__,
     "sentence_transformers": sentence_transformers.__version__,
+    "modules": [os.path.realpath(module.__file__) for module in (fastapi, numpy, PIL, sentence_transformers, torch, uvicorn)],
 }))
-`], { encoding: 'utf8', env: { ...process.env, PYTHONDONTWRITEBYTECODE: '1' } }));
-if (probe.prefix !== realpathSync(runtimeRoot)) {
+`], { encoding: 'utf8', env: verificationEnv }));
+const resolvedRuntime = realpathSync(runtimeRoot);
+if (probe.prefix !== resolvedRuntime) {
   throw new Error(`Bundled Python resolved the wrong prefix: ${probe.prefix}`);
 }
-console.log(`Prepared Python ${details.version} runtime with torch ${probe.torch} and sentence-transformers ${probe.sentence_transformers}.`);
+const escapedRoot = resolvedRuntime.endsWith(path.sep) ? resolvedRuntime : resolvedRuntime + path.sep;
+for (const moduleFile of probe.modules) {
+  if (!moduleFile.startsWith(escapedRoot)) {
+    throw new Error(`Bundled dependency loaded outside the copied runtime: ${moduleFile}`);
+  }
+}
+console.log(`Prepared relocatable Python ${details.version} runtime with torch ${probe.torch} and sentence-transformers ${probe.sentence_transformers}.`);

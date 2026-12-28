@@ -5,9 +5,11 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'library-storage-test-'));
+const appData = path.join(tmp, 'app-data');
 const userData = path.join(tmp, 'user-data');
 const chosenIndex = path.join(tmp, 'My Asset Index');
 fs.mkdirSync(chosenIndex, { recursive: true });
+app.setPath('appData', appData);
 app.setPath('userData', userData);
 delete process.env.ASSETINDEXER_STORAGE_ROOT;
 process.env.ASSETINDEXER_EMBEDDING_BACKEND = 'hash';
@@ -52,7 +54,7 @@ app.on('browser-window-created', (_, win) => {
       for (let i = 0; i < 80 && !relaunched; i++) await new Promise((resolve) => setTimeout(resolve, 100));
       if (!relaunched) throw new Error('restart was not requested');
       const settings = JSON.parse(
-        fs.readFileSync(path.join(userData, 'library-settings.json'), 'utf8'),
+        fs.readFileSync(path.join(appData, 'AssetIndexer', 'library-settings.json'), 'utf8'),
       );
       if (settings.indexDirectory !== chosenIndex) {
         throw new Error('chosen folder was not persisted: ' + JSON.stringify(settings));

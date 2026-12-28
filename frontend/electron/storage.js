@@ -45,7 +45,12 @@ export function writeStorageSetting(userData, indexDirectory, fsImpl = fs) {
   fsImpl.renameSync(temporary, file);
 }
 
-export function resolveCatalogStorage({ env = process.env, userData, backend }, fsImpl = fs) {
+export function resolveCatalogStorage({
+  env = process.env,
+  userData,
+  settingsDirectory = userData,
+  backend,
+}, fsImpl = fs) {
   const defaultPath = defaultCatalogDirectory(userData, backend);
   const environmentPath = typeof env.ASSETINDEXER_STORAGE_ROOT === 'string'
     ? env.ASSETINDEXER_STORAGE_ROOT.trim()
@@ -53,7 +58,7 @@ export function resolveCatalogStorage({ env = process.env, userData, backend }, 
   if (environmentPath) {
     return { path: path.resolve(environmentPath), custom: false, locked: true, defaultPath };
   }
-  const saved = readStorageSetting(userData, fsImpl);
+  const saved = readStorageSetting(settingsDirectory, fsImpl);
   return { path: saved || defaultPath, custom: Boolean(saved), locked: false, defaultPath };
 }
 

@@ -20,14 +20,19 @@ export function packagedRuntimePython(resourcesPath) {
 }
 
 export function catalogEnvironment({ token, storage, origin, env = process.env }) {
-  return {
+  const childEnvironment = {
     ...env,
     ASSETINDEXER_LIBRARY_TOKEN: token,
     ASSETINDEXER_STORAGE_ROOT: storage,
     ASSETINDEXER_BACKEND: 'sqlite',
     ASSETINDEXER_EMBEDDING_BACKEND: configuredEmbeddingBackend(env),
     ASSETINDEXER_CORS_ORIGINS: origin,
+    PYTHONDONTWRITEBYTECODE: '1',
+    PYTHONNOUSERSITE: '1',
   };
+  delete childEnvironment.PYTHONHOME;
+  delete childEnvironment.PYTHONPATH;
+  return childEnvironment;
 }
 
 // The server binds its own ephemeral port. No token in command lines or URLs.

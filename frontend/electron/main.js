@@ -42,8 +42,12 @@ let staticServerPromise = null;
 
 function persistStorageChoice(directory, defaultPath) {
   const custom = path.resolve(directory) !== path.resolve(defaultPath);
-  writeStorageSetting(app.getPath('userData'), custom ? directory : null);
+  writeStorageSetting(librarySettingsDirectory(), custom ? directory : null);
   return { ...catalogStorage, path: path.resolve(directory), custom };
+}
+
+function librarySettingsDirectory() {
+  return path.join(app.getPath('appData'), 'AssetIndexer');
 }
 
 async function stopCatalogServices() {
@@ -59,6 +63,7 @@ async function prepareCatalogStorage() {
   const plan = resolveCatalogStorage({
     env: process.env,
     userData: app.getPath('userData'),
+    settingsDirectory: librarySettingsDirectory(),
     backend: configuredEmbeddingBackend(),
   });
   try {
@@ -94,7 +99,7 @@ async function prepareCatalogStorage() {
     }
     if (choice.response === 1) {
       ensureStorageDirectory(plan.defaultPath);
-      writeStorageSetting(app.getPath('userData'), null);
+      writeStorageSetting(librarySettingsDirectory(), null);
       return { ...plan, path: plan.defaultPath, custom: false };
     }
     app.quit();
