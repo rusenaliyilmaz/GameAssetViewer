@@ -137,7 +137,18 @@ test('a recovered poll clears a transient poll error without hiding action error
     list: async () => {
       listCalls += 1;
       if (listCalls === 1) throw new Error('Temporary poll outage');
-      return [];
+      return [
+        {
+          id: 'folder-1',
+          name: 'Assets',
+          path: '/Volumes/Assets',
+          status: 'online',
+          count: 1,
+          processed: 1,
+          errors: 0,
+          last_scan: null,
+        },
+      ];
     },
     add: async () => {
       throw new Error('Folder picker failed');
@@ -177,6 +188,10 @@ test('a recovered poll clears a transient poll error without hiding action error
     assert.equal(listCalls, 2);
     assert.equal(error.hidden, true);
     assert.equal(error.textContent, '');
+    const rescan = elements.find(
+      (element) => element.className === 'button button-secondary library-action',
+    );
+    assert.match(rescan.title, /appear after you rescan/i);
 
     add.dispatch('click');
     await flush();

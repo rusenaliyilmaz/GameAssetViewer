@@ -221,6 +221,9 @@ export function initLibraryFolders(onChange = () => {}) {
     const action = offline ? 'Reconnect…' : 'Rescan';
     refs.actions[0].textContent = action;
     refs.actions[0].disabled = isScanning(folder.status);
+    refs.actions[0].title = offline
+      ? 'Choose the folder again if the drive is connected at a new path.'
+      : 'Check for changes. Edits made while the folder stays connected appear after you rescan.';
     refs.actions[0].setAttribute('aria-label', action + ' ' + folder.name);
     refs.actions[1].setAttribute('aria-label', 'Remove ' + folder.name);
   }
